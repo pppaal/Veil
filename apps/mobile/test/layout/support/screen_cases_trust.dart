@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veil_mobile/src/core/safety/message_risk.dart';
@@ -5,8 +7,14 @@ import 'package:veil_mobile/src/features/chat/presentation/chat_composer_bar.dar
 import 'package:veil_mobile/src/features/chat/presentation/chat_request_bar.dart';
 import 'package:veil_mobile/src/features/chat/presentation/chat_room_screen.dart';
 import 'package:veil_mobile/src/features/chat/presentation/message_risk_line.dart';
+import 'package:veil_mobile/src/features/chat/presentation/send_button.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_list_screen.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_row.dart';
+import 'package:veil_mobile/src/features/device_transfer/presentation/device_transfer_old_device_panel.dart';
+import 'package:veil_mobile/src/features/device_transfer/presentation/device_transfer_screen.dart';
+import 'package:veil_mobile/src/features/safety/presentation/how_to_check_sheet.dart';
+import 'package:veil_mobile/src/features/safety/presentation/verify_confirm.dart';
+import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
 import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
 
 import 'layout_world.dart';
@@ -22,7 +30,12 @@ import 'trust_seed.dart';
 // notice with the keyboard, and the nudge to verify in Sam's busy chat while
 // his number was never compared; and a stranger's request holding a warn
 // line (a money ask) and a strong one (a code ask) under an everyday line
-// that has none. The seeds are English, as every layout seed is.
+// that has none. Then what guards verifying and the account move: the
+// claim's "How to check" sheet, the careful Mark as verified dialog on the
+// claimant's safety number, the re-verify dialog of a changed number, the
+// line over a composer that refused to send the move code, and the old
+// phone's "Is the new phone in your hand" question. The seeds are English,
+// as every layout seed is.
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -142,6 +155,48 @@ const List<ScreenCase> trustScreenCases = [
     settle: _expectClaimUnderIdentity,
   ),
   ScreenCase(
+    'chat-claim-how-to-check',
+    screen: ChatRoomScreen,
+    file: 'chat_room_screen.dart',
+    location: '/chat/$claimConversationId',
+    attention: ChatAttention(trust: TrustCase.claim),
+    modalOverChat: true,
+    settle: _openHowToCheck,
+  ),
+  ScreenCase(
+    'safety-numbers-verify-careful',
+    screen: SafetyNumbersScreen,
+    file: 'safety_numbers_screen.dart',
+    location: '/safety-numbers/$claimConversationId',
+    attention: ChatAttention(trust: TrustCase.claim),
+    settle: _openCarefulVerify,
+  ),
+  ScreenCase(
+    'safety-numbers-reverify-dialog',
+    screen: SafetyNumbersScreen,
+    file: 'safety_numbers_screen.dart',
+    location: '/safety-numbers/$chatConversationId',
+    attention: ChatAttention(identityChanged: true),
+    settle: _openReverify,
+  ),
+  ScreenCase(
+    'chat-move-code-refused',
+    screen: ChatRoomScreen,
+    file: 'chat_room_screen.dart',
+    location: '/chat/$chatConversationId',
+    primaryExtent: chatMessagesExtent,
+    minPrimaryShare: minPrimaryContentShare,
+    settle: _refuseMoveCode,
+  ),
+  ScreenCase(
+    'device-transfer-old-device-in-hand',
+    screen: DeviceTransferScreen,
+    file: 'device_transfer_screen.dart',
+    location: '/device-transfer',
+    transferStarted: true,
+    settle: _openInHand,
+  ),
+  ScreenCase(
     'chat-verify-nudge',
     screen: ChatRoomScreen,
     file: 'chat_room_screen.dart',
@@ -228,4 +283,66 @@ Future<void> _expectClaimUnderIdentity(WidgetTester tester) async {
 Future<void> _expectNudge(WidgetTester tester) async {
   await pumpFrames(tester, frames: 8);
   expect(find.text(_en.chatVerifyNudge('Sam Rivera')), findsOneWidget, reason: 'the nudge is not up');
+}
+
+// The claim banner's action opens the sheet, not the safety number page.
+Future<void> _openHowToCheck(WidgetTester tester) async {
+  await _expectClaim(tester);
+  await tester.tap(find.widgetWithText(TextButton, _en.chatHowToCheckAction));
+  await pumpFrames(tester, frames: 6);
+  expect(find.byType(HowToCheckSheet), findsOneWidget, reason: 'How to check did not open its sheet');
+}
+
+// The safety number is derived on a background isolate, which only real
+// time moves forward.
+Future<void> _awaitNumber(WidgetTester tester) async {
+  final loading = find.byKey(SafetyNumbersScreen.loadingKey);
+  for (var i = 0; i < 250 && loading.evaluate().isNotEmpty; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+  }
+  expect(loading, findsNothing, reason: 'the safety number never loaded');
+  await pumpFrames(tester, frames: 3);
+}
+
+// The claimant is new and their chat holds a claim: the dialog says a sent
+// code proves nothing and waits for its box.
+Future<void> _openCarefulVerify(WidgetTester tester) async {
+  await _awaitNumber(tester);
+  final mark = find.text(_en.safetyNumbersMarkVerified);
+  await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
+  await tester.tap(mark);
+  await pumpFrames(tester, frames: 4);
+  expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'Mark as verified did not ask');
+  expect(find.text(_en.safetyVerifyCareful), findsOneWidget, reason: 'the dialog is not the careful one');
+}
+
+Future<void> _openReverify(WidgetTester tester) async {
+  await _awaitNumber(tester);
+  final reverify = find.text(_en.safetyNumbersReVerify);
+  await tester.dragUntilVisible(reverify, find.byType(Scrollable).last, const Offset(0, -200));
+  await tester.tap(reverify);
+  await pumpFrames(tester, frames: 4);
+  expect(find.text(_en.safetyNumbersReverifyDialogTitle), findsOneWidget, reason: 'the re-verify dialog did not open');
+}
+
+// A pasted move code, as "Copy code" copies it: refused, with its line.
+Future<void> _refuseMoveCode(WidgetTester tester) async {
+  await pumpFrames(tester, frames: 6);
+  final field = find.descendant(of: find.byType(ChatComposerBar), matching: find.byType(TextField));
+  await tester.enterText(
+      field, 'VEIL_TRANSFER::8b6f0c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d::c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84');
+  await pumpFrames(tester, frames: 2);
+  await tester.tap(find.byType(SendButton));
+  await pumpFrames(tester, frames: 4);
+  expect(find.text(_en.chatTransferCodeRefused), findsOneWidget, reason: 'the move code was not refused');
+}
+
+// What Approve asks first, over the screen with the code and its line.
+Future<void> _openInHand(WidgetTester tester) async {
+  await pumpFrames(tester, frames: 4);
+  expect(find.text(_en.deviceTransferOldNeverShare), findsOneWidget, reason: 'the code has no line about sharing it');
+  unawaited(confirmTransferApproval(tester.element(find.byType(DeviceTransferScreen)), fingerprint: ''));
+  await pumpFrames(tester, frames: 4);
+  expect(find.text(_en.deviceTransferInHandTitle), findsOneWidget, reason: 'Approve did not ask about the phone');
 }

@@ -68,6 +68,7 @@ class ScreenCase {
     this.textScale = 1,
     this.sizes = phoneSizes,
     this.chatInPane = false,
+    this.modalOverChat = false,
     this.primaryExtent,
     this.minPrimaryShare,
     this.minPrimaryExtent,
@@ -132,7 +133,11 @@ class ScreenCase {
 
   /// How many warning actions the case's chat must show, each wholly on
   /// screen: one per warning of [attention] that asks for a decision.
-  int get warningActionCount => showsChat ? attention.warningActionCount : 0;
+  int get warningActionCount => showsChat && !modalOverChat ? attention.warningActionCount : 0;
+
+  /// The case opens a sheet or dialog over the chat, whose warnings' actions
+  /// are then under its scrim, out of reach by design.
+  final bool modalOverChat;
 
   /// Height in logical pixels the screen's primary content has on screen:
   /// the messages of a chat, the rows of the conversation list. Measured

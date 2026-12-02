@@ -26,6 +26,22 @@ String transferCodeForDisplay(String code) => _withoutPrefix(code).replaceFirst(
 
 final _whitespace = RegExp(r'\s');
 
+// Two ids joined by "::", as the old phone shows the code (each a UUID).
+final _shownCode = RegExp(
+  r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}::[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+  caseSensitive: false,
+);
+
+/// Whether [text] holds an account move code anywhere in it: the copied
+/// form (with [transferCodePrefix]) or the shown one (`<session>::` and
+/// `<token>`, two UUIDs), with any spaces or line breaks typed in. Nothing
+/// a person writes in a chat has either shape, and no one has a reason to
+/// send the code in one: whoever gets it can take the account.
+bool containsTransferCode(String text) {
+  final compact = text.replaceAll(_whitespace, '');
+  return compact.toUpperCase().contains(transferCodePrefix) || _shownCode.hasMatch(compact);
+}
+
 /// Reads a transfer code as the old device copies it
 /// (`VEIL_TRANSFER::<session>::<token>`), as it shows it (`<session>::` and
 /// `<token>` on two lines), or as typed off it with a space or a line break

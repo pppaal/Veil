@@ -12,8 +12,10 @@ import 'device_transfer_step.dart';
 
 /// The old phone's half of a move, as Signal's transfer instructions: a
 /// start screen with three numbered lines and "Get code"; once a code is
-/// issued, the code with "Copy code" and how long it holds, then the field
-/// for the new phone's code and "Approve", which asks in a dialog first.
+/// issued, the code with one danger line (never share it, no one from Veil
+/// asks for it, use it only with the new phone in your hand), "Copy code"
+/// and how long it holds, then the field for the new phone's code and
+/// "Approve", which asks in two dialogs first.
 class TransferOldDevicePanel extends StatelessWidget {
   const TransferOldDevicePanel({
     super.key,
@@ -114,6 +116,14 @@ class TransferOldDevicePanel extends StatelessWidget {
             key: const ValueKey('transfer-code'),
             style: theme.textTheme.bodyLarge,
           ),
+          const SizedBox(height: VeilSpace.xs),
+          // Someone posing as support or family asks for this code to take
+          // the account, for good: there is no recovery.
+          Text(
+            l10n.deviceTransferOldNeverShare,
+            key: const ValueKey('transfer-never-share'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: veilToneColor(palette, VeilTone.danger)),
+          ),
           const SizedBox(height: VeilSpace.sm),
           VeilButton(
             tone: VeilButtonTone.secondary,
@@ -149,11 +159,36 @@ class TransferOldDevicePanel extends StatelessWidget {
   }
 }
 
-/// Asks before the old phone approves the new one: the key fingerprint the
-/// new phone shows, and that this phone is then signed out and the
-/// messages stay behind. True when the user chose to move the account.
+/// Asks before the old phone approves the new one. First whether the new
+/// phone is in the user's hand (No, which has the focus, cancels): a
+/// scammer who got the code asks the user to approve a phone they have
+/// never seen. Then the key fingerprint the new phone shows, and that this
+/// phone is then signed out and the messages stay behind. True when the
+/// user chose to move the account.
 Future<bool> confirmTransferApproval(BuildContext context, {required String fingerprint}) async {
   final l10n = AppLocalizations.of(context);
+  final inHand = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      scrollable: true,
+      title: Text(l10n.deviceTransferInHandTitle),
+      content: Text(l10n.deviceTransferInHandBody),
+      actions: [
+        TextButton(
+          key: const ValueKey('transfer-in-hand-no'),
+          autofocus: true,
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: Text(l10n.deviceTransferInHandNo),
+        ),
+        TextButton(
+          key: const ValueKey('transfer-in-hand-yes'),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(l10n.deviceTransferInHandYes),
+        ),
+      ],
+    ),
+  );
+  if (inHand != true || !context.mounted) return false;
   final approved = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(

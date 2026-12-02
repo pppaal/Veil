@@ -578,7 +578,7 @@ claims:
       - test: apps/mobile/test/phone/trust_banners_phone_test.dart
         name: "a lookalike of a verified contact shows the warning and keeps it after Accept"
       - test: apps/mobile/test/phone/trust_banners_phone_test.dart
-        name: "a new account that says it's family shows the claim banner, and Verify opens the safety number page"
+        name: "a new account that says it's family shows the claim banner; How to check never verifies at one tap"
       - test: apps/mobile/test/phone/trust_banners_phone_test.dart
         name: "saving a nickname or waiting a week does not end the claim or lookalike banner; verifying does"
       - test: apps/mobile/test/phone/trust_banners_phone_test.dart

@@ -6,7 +6,9 @@ import '../domain/safety_numbers.dart';
 import 'safety_number_cards.dart';
 
 /// Asks the user to affirm, next to the new number, that they compared it
-/// out of band; pops true only with that affirmation.
+/// out of band; pops true only with that affirmation. A changed number is
+/// where a scammer who took the account would ask to be verified again, so
+/// it says that nothing they send proves who they are.
 class SafetyReverifyDialog extends StatefulWidget {
   const SafetyReverifyDialog({super.key, required this.peer, required this.number});
 
@@ -30,7 +32,7 @@ class _SafetyReverifyDialogState extends State<SafetyReverifyDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.safetyNumbersReverifyDialogBody(widget.peer)),
+            Text(l10n.safetyVerifyCareful),
             const SizedBox(height: VeilSpace.md),
             SafetyNumberCard(groups: formatSafetyNumber(widget.number)),
             CheckboxListTile(

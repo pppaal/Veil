@@ -54,6 +54,41 @@ void main() {
     });
   });
 
+  // RX3: the composer refuses a draft that holds the code, in either form.
+  group('a move code in a message', () {
+    const session = '8b6f0c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d';
+    const token = 'c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84';
+
+    test('is found as copied, as shown, or typed off with spaces and breaks', () {
+      for (final text in [
+        'VEIL_TRANSFER::$session::$token',
+        'my code is VEIL_TRANSFER::$session::$token thanks',
+        'veil_transfer::anything',
+        transferCodeForDisplay('VEIL_TRANSFER::$session::$token'),
+        'code: $session ::\n$token',
+        '${session.toUpperCase()}::${token.toUpperCase()}',
+        '8b6f0c1e-2d3a-4f5b- 9c7d-1e2f3a4b5c6d::c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84',
+      ]) {
+        expect(containsTransferCode(text), isTrue, reason: text);
+      }
+    });
+
+    test('everyday text, one id, or a safety code is not one', () {
+      for (final text in [
+        'see you at 6',
+        'what is the code for the door',
+        'send me the code it shows',
+        'session $session',
+        _claimId,
+        'C++::std::string',
+        'ratio 10::20',
+        '$session $token',
+      ]) {
+        expect(containsTransferCode(text), isFalse, reason: text);
+      }
+    });
+  });
+
   group('TransferClaimCode', () {
     // Real glyphs (the probe's Roboto under `monospace`), not the test
     // font's squares, so widths are near a phone's.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/veil_theme.dart';
@@ -7,6 +9,7 @@ import '../../../shared/presentation/veil_ui.dart';
 import '../../conversations/data/conversation_models.dart';
 import '../../conversations/data/messenger/conversation_peer_bindings.dart';
 import '../../conversations/data/veil_messenger_controller.dart';
+import '../../safety/presentation/how_to_check_sheet.dart';
 import 'chat_trust_notice.dart';
 
 /// What sits between a chat's bar and its messages: a banner only while the
@@ -42,7 +45,8 @@ class ChatStatusBanners extends StatelessWidget {
   /// The trust banner, drawn after the identity notices (pickTrustNotice).
   final ChatTrustNotice? trustNotice;
 
-  /// The trust banner's Verify: the safety number page.
+  /// The safety number page: the nudge's Verify, and Compare safety
+  /// numbers in the sheet the claim banner's "How to check" opens.
   final VoidCallback? onVerify;
 
   /// Whether [conversationId] shows an identity notice: each has an action,
@@ -79,7 +83,7 @@ class ChatStatusBanners extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final notices = _notices(l10n);
+    final notices = _notices(context, l10n);
     if (notices.isEmpty) return const SizedBox.shrink();
     return VeilFirstThatFits(
       children: [
@@ -146,7 +150,7 @@ class ChatStatusBanners extends StatelessWidget {
   }
 
   /// The warnings, most pressing first.
-  List<_Notice> _notices(AppLocalizations l10n) {
+  List<_Notice> _notices(BuildContext context, AppLocalizations l10n) {
     final conversation = this.conversation;
     final (:changeHere, :changeElsewhere, :accountHold) = _identityState(controller, conversationId, conversation);
     final trust = trustNotice;
@@ -192,13 +196,15 @@ class ChatStatusBanners extends StatelessWidget {
           actionLabel: l10n.chatAccountHoldAcknowledge,
           onAction: () => onAcknowledgeHold(accountHold, conversation?.peerHandle ?? ''),
         ),
-      if (trust != null) _trustNotice(l10n, trust),
+      if (trust != null) _trustNotice(context, l10n, trust),
     ];
   }
 
   // A look-alike or a claim is a warning that cannot be dismissed; only
-  // verifying the peer ends it. The nudge is one line of information.
-  _Notice _trustNotice(AppLocalizations l10n, ChatTrustNotice notice) => switch (notice.kind) {
+  // verifying the peer ends it. The claim's action says how to check it is
+  // them (a call first) rather than "Verify", which a parent could read as
+  // the app checking for them. The nudge is one line of information.
+  _Notice _trustNotice(BuildContext context, AppLocalizations l10n, ChatTrustNotice notice) => switch (notice.kind) {
         ChatTrustNoticeKind.lookalike => _Notice(
             title: l10n.chatLookalikeTitle(notice.name!),
             message: l10n.chatLookalikeBody(notice.handle!, notice.name!),
@@ -208,8 +214,8 @@ class ChatStatusBanners extends StatelessWidget {
             title: l10n.chatClaimTitle,
             message: l10n.chatClaimBody,
             tone: VeilTone.danger,
-            actionLabel: notice.withAction ? l10n.chatVerifyAction : null,
-            onAction: notice.withAction ? onVerify : null,
+            actionLabel: notice.withAction ? l10n.chatHowToCheckAction : null,
+            onAction: notice.withAction ? () => unawaited(showHowToCheckSheet(context, onCompare: onVerify)) : null,
           ),
         ChatTrustNoticeKind.nudge => _Notice(
             title: null,

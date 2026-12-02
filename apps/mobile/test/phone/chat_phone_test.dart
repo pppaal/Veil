@@ -5,8 +5,10 @@ import 'package:veil_mobile/src/features/chat/presentation/chat_composer_bar.dar
 import 'package:veil_mobile/src/features/chat/presentation/chat_message_list.dart';
 import 'package:veil_mobile/src/features/chat/presentation/chat_room_screen.dart';
 import 'package:veil_mobile/src/features/chat/presentation/message_attachment_views.dart';
+import 'package:veil_mobile/src/features/chat/presentation/send_button.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_list_screen.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
+import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
 import 'package:veil_mobile/src/shared/presentation/veil_ui.dart';
 
 import '../layout/support/layout_seed.dart';
@@ -26,6 +28,7 @@ const _chat = '/chat/$chatConversationId';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late LayoutIdentities identities;
+  final en = lookupAppLocalizations(const Locale('en'));
 
   setUpAll(() async {
     await loadBundledFonts();
@@ -166,6 +169,37 @@ void main() {
 
   // Nothing about encryption stands before the draft: the composer has no
   // padlock (design system 7.7).
+  // RX3: someone posing as support or family asks for the move code in a
+  // chat; whoever gets it takes the account, for good.
+  testWidgets('a draft holding the account move code is not sent, and stays', (tester) async {
+    await withPhoneApp(tester, identities, location: _chat, body: (world) async {
+      final field = find.descendant(of: find.byType(ChatComposerBar), matching: find.byType(TextField));
+      final refused = find.byKey(const ValueKey('composer-move-code-refused'));
+      final before = world.messenger.messagesFor(chatConversationId).length;
+      for (final draft in [
+        // As "Copy code" copies it, and as the old phone shows it.
+        'here VEIL_TRANSFER::8b6f0c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d::c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84',
+        '8b6f0c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d::\nc47d2e19-8a3b-4f60-b915-2e7a0d6c3f84',
+      ]) {
+        await tester.enterText(field, draft);
+        await pumpFrames(tester, frames: 2);
+        await tester.tap(find.byType(SendButton));
+        await pumpFrames(tester, frames: 4);
+        expect(refused, findsOneWidget, reason: 'the code was sent: $draft');
+        expect(find.text(en.chatTransferCodeRefused), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, draft, reason: 'the draft is kept');
+        expect(world.messenger.messagesFor(chatConversationId), hasLength(before), reason: 'nothing was sent');
+      }
+      // The line goes with the code; an everyday draft sends as ever.
+      await tester.enterText(field, 'see you at 6');
+      await pumpFrames(tester, frames: 2);
+      expect(refused, findsNothing);
+      await tester.tap(find.byType(SendButton));
+      await pumpFrames(tester, frames: 6);
+      expect(world.messenger.messagesFor(chatConversationId), hasLength(before + 1));
+    });
+  });
+
   testWidgets('the composer has no padlock', (tester) async {
     await withPhoneApp(tester, identities, location: _chat, body: (world) async {
       expect(

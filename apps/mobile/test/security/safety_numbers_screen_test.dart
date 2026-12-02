@@ -9,9 +9,12 @@ import 'package:veil_mobile/src/core/identity/trusted_identity_resolver.dart';
 import 'package:veil_mobile/src/core/identity/trusted_identity_store.dart';
 import 'package:veil_mobile/src/core/storage/secure_storage_service.dart';
 import 'package:veil_mobile/src/core/theme/veil_theme.dart';
+import 'package:veil_mobile/src/core/util/base64url.dart';
 import 'package:veil_mobile/src/features/conversations/data/messenger/identity_trust.dart';
 import 'package:veil_mobile/src/features/conversations/data/veil_messenger_controller.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_number_cards.dart';
+import 'package:veil_mobile/src/features/safety/presentation/verify_confirm.dart';
+import 'package:veil_mobile/src/features/security/domain/safety_numbers.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
 import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
 
@@ -47,6 +50,7 @@ class _Fixture {
   late final FakeRelay relay;
   late final String pinnedKey;
   late final String servedKey;
+  late final String localKey;
   late final VeilMessengerController controller;
 
   Future<void> setUp(WidgetTester tester) async {
@@ -60,6 +64,7 @@ class _Fixture {
       seedMockParties(relay, conv, ['atlas', 'selene']);
       // Real identities: safety numbers take 32-byte keys.
       final local = await adapter.identity.generateDeviceIdentity('dev-atlas');
+      localKey = local.identityPublicKey;
       pinnedKey = (await LibCryptoAdapter().identity.generateDeviceIdentity('dev-selene')).identityPublicKey;
       servedKey = (await LibCryptoAdapter().identity.generateDeviceIdentity('dev-selene')).identityPublicKey;
       storage = SecureStorageService(MemorySecureStore());
@@ -184,12 +189,77 @@ void main() {
     expect(find.text('The server lists a different key'), findsNothing);
 
     // What the user compares, and verifies, is the device replies go to.
-    await tester.tap(find.text('Mark as verified'));
-    await fixture.settleUntil(tester, () => find.text('Mark as verified').evaluate().isEmpty);
+    await _markVerifiedThroughDialog(tester, fixture);
     final shown = (await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-other')))!;
     final served = (await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!;
     expect(shown.isVerified, isTrue);
     expect(served.isVerified, isFalse);
+  });
+
+  // M1: everything the scam checks do rests on "verified", so one tap, or a
+  // code the other side sends, never verifies anyone on its own.
+  testWidgets('one tap on Mark as verified only asks; Cancel and an unticked box verify no one', (tester) async {
+    final fixture = _Fixture();
+    await fixture.setUp(tester);
+    final resolver = fixture.trust.resolver;
+    await fixture.pumpScreen(tester, until: find.text('Mark as verified'));
+
+    await tester.tap(find.text('Mark as verified'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'the tap verified with no question');
+    expect((await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!.isVerified, isFalse);
+    // Selene is new to atlas: the dialog says a sent code proves nothing,
+    // and its Mark as verified is off until the box is ticked.
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(en.safetyVerifyCareful), findsOneWidget);
+    final confirm = find.byKey(SafetyVerifyConfirmDialog.confirmKey);
+    expect(tester.widget<TextButton>(confirm).onPressed, isNull);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SafetyVerifyConfirmDialog), findsNothing);
+    expect(find.text('Not verified'), findsOneWidget);
+    expect((await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!.isVerified, isFalse);
+  });
+
+  testWidgets('a pasted code that matches asks before it verifies', (tester) async {
+    final fixture = _Fixture();
+    await fixture.setUp(tester);
+    final resolver = fixture.trust.resolver;
+    // What selene's "Copy my code" gives, as a scammer would send their own.
+    final theirs = encodeSafetyQrPayload(
+      localUserId: 'user-selene',
+      localIdentityKey: base64UrlNoPadDecode(fixture.pinnedKey),
+      remoteUserId: 'user-atlas',
+      remoteIdentityKey: base64UrlNoPadDecode(fixture.localKey),
+    );
+    await fixture.pumpScreen(tester, until: find.text('Paste their code'));
+
+    Future<void> paste() async {
+      await tester.tap(find.text('Paste their code'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), theirs);
+      await tester.tap(find.widgetWithText(TextButton, 'Compare'));
+      await tester.pumpAndSettle();
+    }
+
+    await paste();
+    expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'a matching paste verified at once');
+    expect((await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!.isVerified, isFalse);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!.isVerified, isFalse);
+
+    // Only the ticked box and Mark as verified verify.
+    await paste();
+    await tester.tap(find.byKey(SafetyVerifyConfirmDialog.affirmKey));
+    await tester.pump();
+    await tester.tap(find.byKey(SafetyVerifyConfirmDialog.confirmKey));
+    await fixture.settleUntil(tester, () => find.text('Mark as verified').evaluate().isEmpty);
+    expect((await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!.isVerified, isTrue);
   });
 
   testWidgets('verified contact key change is never accepted with one tap', (tester) async {
@@ -341,4 +411,14 @@ KeyBundle relayBundle(FakeRelay relay, String handle) {
     identityPublicKey: party.identity.identityPublicKey,
     signedPrekeyBundle: party.identity.signedPrekeyBundle,
   );
+}
+
+// Mark as verified, then the careful dialog's box and its Mark as verified.
+Future<void> _markVerifiedThroughDialog(WidgetTester tester, _Fixture fixture) async {
+  await tester.tap(find.text('Mark as verified'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(SafetyVerifyConfirmDialog.affirmKey));
+  await tester.pump();
+  await tester.tap(find.byKey(SafetyVerifyConfirmDialog.confirmKey));
+  await fixture.settleUntil(tester, () => find.text('Mark as verified').evaluate().isEmpty);
 }

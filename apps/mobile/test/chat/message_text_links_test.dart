@@ -40,6 +40,20 @@ void main() {
     expect(_linkSpans(tester), isEmpty);
   });
 
+  testWidgets('padding that shows nothing does not push a link out of the part the checker reads', (tester) async {
+    await tester.pumpWidget(_app('${'\u200b' * 5000}https://evil.xyz/pay'));
+    expect(_linkSpans(tester).map((s) => s.text), ['https://evil.xyz/pay']);
+    await tester.pumpWidget(_app('${'\u3164' * 2000}${' ' * 3000}https://evil.xyz/pay'));
+    expect(_linkSpans(tester).map((s) => s.text), ['https://evil.xyz/pay']);
+
+    // The cut is counted on what shows: 4000 units of text after the padding
+    // still leave a later link plain, and so does a cut through a link.
+    await tester.pumpWidget(_app('${'\u200b' * 3000}${'a ' * (maxCheckedLength ~/ 2)}https://evil.xyz/pay'));
+    expect(_linkSpans(tester), isEmpty);
+    await tester.pumpWidget(_app('${'\u200b' * 3000}${'a' * (maxCheckedLength - 12)} https://evil.xyz/pay'));
+    expect(_linkSpans(tester), isEmpty);
+  });
+
   testWidgets('a long text of addresses that name no host builds quickly', (tester) async {
     final watch = Stopwatch()..start();
     await tester.pumpWidget(_app('https:///' * 11000));

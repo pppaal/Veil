@@ -235,7 +235,13 @@ not to call to count, and an ID ask urgency, secrecy or an excuse not to
 call. A verified sender gets at most the muted line. A file named `.apk`,
 `.xapk` or `.apks` gets the app-file line from any sender. There is no line
 on your own messages, the app's notices, or a message that did not open.
-The rules read Korean and English text; the app's screens stay English.
+An ask for the code from Move to a new phone gets the code line, urgent or
+not: warn from a new or changed account, the muted line from a known or saved
+one. The rules read Korean and English text; the app's screens stay English.
+They read the first 4,000 characters of a message after taking out
+characters that show nothing and reading each run of spaces as one, so
+invisible padding cannot push a scam past what they read; a link after that
+point is not underlined.
 
 **Banners.** In a 1:1, or a group with one other member (or a two-person
 group that grew, about the member who was there first), at most one trust

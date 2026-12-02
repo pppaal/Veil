@@ -64,7 +64,7 @@ int _sum(Set<Signal> s, Map<Signal, int> weights) {
 final _patterns = <_Pattern>[
   // P1 identity claim.
   _Pattern(
-    {Signal.moneyAsk, Signal.giftAsk, Signal.codeAsk, Signal.idAsk, Signal.remote},
+    {Signal.moneyAsk, Signal.giftAsk, Signal.codeAsk, Signal.moveCodeAsk, Signal.idAsk, Signal.remote},
     (s, who) {
       final notTrusted = (who.relationship == RiskRelationship.unknown && !who.startedByMe) ||
           who.relationship == RiskRelationship.changed;
@@ -82,6 +82,7 @@ final _patterns = <_Pattern>[
             Signal.moneyAsk: 3,
             Signal.giftAsk: 3,
             Signal.codeAsk: 3,
+            Signal.moveCodeAsk: 3,
             Signal.idAsk: 3,
             Signal.remote: 2,
             Signal.urgency: 1,
@@ -127,12 +128,18 @@ final _patterns = <_Pattern>[
     (_) => RiskReason.asksForGiftCard,
   ),
   // P4 code. Someone the user knows asking how to fix their own code that
-  // never came asks for nothing of the user's (codeTrouble).
+  // never came asks for nothing of the user's (codeTrouble). An ask for
+  // Veil's move code scores lower, urgent or not: warn from a new or changed
+  // account, mild from a known or saved one (a child may be setting up a
+  // parent's new phone).
   _Pattern(
-    {Signal.codeAsk},
-    (s, who) => s.contains(Signal.codeAsk) && (_notTrusted(who) || !s.contains(Signal.codeTrouble))
-        ? _sum(s, const {Signal.codeAsk: 7, Signal.urgency: 1, Signal.mistake: 2})
-        : 0,
+    {Signal.codeAsk, Signal.moveCodeAsk},
+    (s, who) {
+      if (s.contains(Signal.codeAsk) && (_notTrusted(who) || !s.contains(Signal.codeTrouble))) {
+        return _sum(s, const {Signal.codeAsk: 7, Signal.urgency: 1, Signal.mistake: 2});
+      }
+      return s.contains(Signal.moveCodeAsk) ? 5 : 0;
+    },
     (_) => RiskReason.asksForCode,
   ),
   // P5 ID.

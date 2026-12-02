@@ -295,6 +295,7 @@ class PendingMessageRecord {
     this.attachmentUploadDraft,
     this.disappearAfterSeconds,
     this.queueOrder = 0,
+    this.answeredFailures = 0,
   });
 
   final String clientMessageId;
@@ -313,7 +314,15 @@ class PendingMessageRecord {
   /// record (see [copyWith]). 0 on a record that was never queued, and on
   /// the first row the upgrade to schema 13 numbered (its numbers start at 0).
   final int queueOrder;
+
+  /// Every attempt to send it, the one under way included: the wait before
+  /// the next automatic retry grows with it (see retry_policy.dart).
   final int retryCount;
+
+  /// The failed attempts the relay answered, which the 5-attempt budget
+  /// counts (see retry_policy.dart): a send that got no response, or only a
+  /// gateway's answer for a relay that is down, adds none.
+  final int answeredFailures;
   final DateTime? lastAttemptAt;
   final DateTime? nextRetryAt;
   final MessageDeliveryState state;
@@ -328,6 +337,7 @@ class PendingMessageRecord {
 
   PendingMessageRecord copyWith({
     int? retryCount,
+    int? answeredFailures,
     Object? lastAttemptAt = _unset,
     Object? nextRetryAt = _unset,
     MessageDeliveryState? state,
@@ -344,6 +354,7 @@ class PendingMessageRecord {
       envelope: envelope ?? this.envelope,
       createdAt: createdAt,
       retryCount: retryCount ?? this.retryCount,
+      answeredFailures: answeredFailures ?? this.answeredFailures,
       lastAttemptAt: identical(lastAttemptAt, _unset)
           ? this.lastAttemptAt
           : lastAttemptAt as DateTime?,
@@ -1175,6 +1186,7 @@ class DriftConversationCacheService
           ),
           createdAt: row.createdAt,
           retryCount: row.retryCount,
+          answeredFailures: row.answeredFailures,
           lastAttemptAt: row.lastAttemptAt,
           nextRetryAt: row.nextRetryAt,
           state: _deliveryStateFromString(row.state),
@@ -1210,6 +1222,7 @@ class DriftConversationCacheService
             createdAt: pending.createdAt,
             expiresAt: Value(pending.envelope.expiresAt),
             retryCount: Value(pending.retryCount),
+            answeredFailures: Value(pending.answeredFailures),
             lastAttemptAt: Value(pending.lastAttemptAt),
             nextRetryAt: Value(pending.nextRetryAt),
             state: Value(pending.state.name),

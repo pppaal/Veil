@@ -145,7 +145,8 @@ void main() {
         messageKind: MessageKind.text,
       ),
       createdAt: DateTime.utc(2026, 3, 30, 10, 6, 0),
-      retryCount: 2,
+      retryCount: 7,
+      answeredFailures: 2,
       state: MessageDeliveryState.failed,
       errorMessage: 'Relay unavailable',
     );
@@ -158,7 +159,8 @@ void main() {
 
     expect(restoredPending, hasLength(1));
     expect(restoredPending.first.clientMessageId, 'client-msg-1');
-    expect(restoredPending.first.retryCount, 2);
+    expect(restoredPending.first.retryCount, 7);
+    expect(restoredPending.first.answeredFailures, 2, reason: 'the spent budget survives a restart');
     expect(restoredPending.first.state, MessageDeliveryState.failed);
     expect(restoredPending.first.errorMessage, 'Relay unavailable');
     expect(paging.nextCursor, 'msg-cursor-2');
@@ -1209,7 +1211,7 @@ void main() {
     addTearDown(legacy.close);
 
     final version = await legacy.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, 13);
+    expect(version.data.values.single, 14);
     final numbered = await legacy
         .customSelect('SELECT client_message_id, queue_order, rowid FROM pending_messages ORDER BY queue_order')
         .get();
@@ -1235,6 +1237,55 @@ void main() {
     expect(restored.map((record) => record.envelope.ciphertext), ['ct-client-earlier', 'ct-client-row-5', 'ct-client-row-9']);
     expect(restored.map((record) => record.createdAt.millisecondsSinceEpoch ~/ 1000),
         [1700000000, 1700000001, 1700000001]);
+  });
+
+  test('migration from 13 adds the count of answered failures, none spent, and keeps the queued rows', () async {
+    final legacy = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      for (final statement in [..._schemaVersion8, ..._schemaVersion12Additions]) {
+        raw.execute(statement);
+      }
+      raw.execute('ALTER TABLE cached_conversations ADD COLUMN "session_remote_identity_public_key" TEXT NULL');
+      raw.execute('ALTER TABLE pending_messages ADD COLUMN "queue_order" INTEGER NOT NULL DEFAULT 0');
+      raw.execute(
+        "INSERT INTO conversation_read_marks (conversation_id, read_through_order, marked_unread) VALUES ('~baseline', NULL, 0)",
+      );
+      // One queued through a long outage, one the user has still to retry.
+      String queued(String id, int order, int retryCount, String state) =>
+          'INSERT INTO pending_messages (client_message_id, conversation_id, sender_device_id, recipient_user_id, '
+          'ciphertext, nonce, message_type, created_at, retry_count, state, queue_order) VALUES '
+          "('$id', 'conv-old', 'd', 'u', 'ct-$id', 'n-$id', 'text', 1700000000, $retryCount, '$state', $order)";
+      raw.execute(queued('client-outage', 0, 9, 'pending'));
+      raw.execute(queued('client-failed', 1, 5, 'failed'));
+      raw.execute('PRAGMA user_version = 13');
+    }));
+    addTearDown(legacy.close);
+
+    final version = await legacy.customSelect('PRAGMA user_version').getSingle();
+    expect(version.data.values.single, 14);
+    final rows = await legacy
+        .customSelect('SELECT client_message_id, retry_count, answered_failures, queue_order FROM pending_messages '
+            'ORDER BY queue_order')
+        .get();
+    expect(
+      rows.map((row) => (
+            row.data['client_message_id'],
+            row.data['retry_count'],
+            row.data['answered_failures'],
+            row.data['queue_order'],
+          )),
+      [('client-outage', 9, 0, 0), ('client-failed', 5, 0, 1)],
+    );
+
+    final migratedCache = DriftConversationCacheService(
+      legacy,
+      envelopeCodec: createDefaultCryptoAdapter().envelopeCodec,
+    );
+    final restored = await migratedCache.readPendingMessages();
+    expect(restored.map((record) => record.clientMessageId), ['client-outage', 'client-failed']);
+    expect(restored.map((record) => record.answeredFailures), [0, 0]);
+    expect(restored.map((record) => record.retryCount), [9, 5]);
+    expect(restored.map((record) => record.state), [MessageDeliveryState.pending, MessageDeliveryState.failed]);
+    expect(restored.map((record) => record.envelope.ciphertext), ['ct-client-outage', 'ct-client-failed']);
   });
 
   test('deleteConversation runs wal checkpoint', () async {

@@ -22,6 +22,20 @@ const READ_STATE_SOURCE =
 const RETIRED = 'lib-x25519-aes256gcm-v3';
 const RETRY_POLICY_SOURCE =
   'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart';
+const OUTBOX_SOURCE =
+  'apps/mobile/lib/src/features/conversations/data/messenger/outbox_service.dart';
+// The lines of retry_policy.dart the gateway entry relies on.
+const RETRY_POLICY_LINES = [
+  'const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};',
+  'bool shouldRetryAutomatically(Object error, int answeredFailures) {',
+  '  if (error is VeilApiException && _relayOutOfReach(error)) {',
+  '    return true;',
+  '  }',
+  '}',
+  'PendingMessageRecord afterFailedAttempt(PendingMessageRecord record, Object error) {',
+  '  final answeredFailures = outOfReach ? record.answeredFailures : record.answeredFailures + 1;',
+  '}',
+];
 const RULE_CHECKER_SOURCE = 'apps/mobile/lib/src/core/safety/rule_risk_checker.dart';
 
 // A tree every rule accepts: the code each STALE_STATEMENTS entry relies on,
@@ -42,15 +56,9 @@ const CLEAN = {
   'apps/mobile/pubspec.yaml': 'dependencies:\n  image_picker: 1.2.4\n',
   [READ_STATE_SOURCE]: 'class ReadStateService extends ChangeNotifier {}\n',
   [RULE_CHECKER_SOURCE]: 'class RuleRiskChecker implements MessageRiskChecker {}\n',
-  [RETRY_POLICY_SOURCE]: [
-    'const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};',
-    'bool shouldRetryAutomatically(Object error, int retryCount) {',
-    '  if (error is VeilApiException && _relayOutOfReach(error)) {',
-    '    return true;',
-    '  }',
-    '}',
-    '',
-  ].join('\n'),
+  [RETRY_POLICY_SOURCE]: `${RETRY_POLICY_LINES.join('\n')}\n`,
+  [OUTBOX_SOURCE]:
+    'final failed = afterFailedAttempt(latest, error, now: now, errorMessage: formatUserFacingError(error));\n',
   'apps/api/src/modules/auth/auth.module.ts': '',
   'apps/api/src/modules/users/users.module.ts': '',
   'README.md': [
@@ -411,18 +419,33 @@ test('while gateway statuses retry outside the attempt limit, no document puts e
     }),
     [],
   );
-  // Without the gateway statuses, or with them under the limit, the entry guards nothing, and fails.
+  // Without the gateway statuses, with them under the limit, or with every
+  // attempt counted against it, the entry guards nothing, and fails.
+  const withoutLine = (index) =>
+    `${RETRY_POLICY_LINES.filter((_, line) => line !== index).join('\n')}\n`;
   for (const policy of [
-    'if (error is VeilApiException && _relayOutOfReach(error)) {\n  return true;\n}\n',
-    'const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};\n',
+    withoutLine(0),
+    withoutLine(2),
+    withoutLine(7),
+    // The count goes up whatever the failure was.
+    `${RETRY_POLICY_LINES.join('\n').replace('outOfReach ? record.answeredFailures : ', '')}\n`,
   ]) {
     const failures = failuresOf(RULES.staleStatement, { [RETRY_POLICY_SOURCE]: policy });
     assert.equal(failures.length, 1, failures.join('\n'));
     assert.match(
       failures[0],
-      /gateway-statuses-spend-attempts: .* no longer shows that the phone retries a gateway's 502/,
+      /gateway-statuses-spend-attempts: .*retry_policy\.dart no longer shows that the phone retries a gateway's 502/,
     );
   }
+  // An outbox that checks the budget against every attempt again.
+  const failures = failuresOf(RULES.staleStatement, {
+    [OUTBOX_SOURCE]: 'final isTransient = shouldRetryAutomatically(error, latest.retryCount);\n',
+  });
+  assert.equal(failures.length, 1, failures.join('\n'));
+  assert.match(
+    failures[0],
+    /gateway-statuses-spend-attempts: .*outbox_service\.dart no longer shows that the phone retries a gateway's 502/,
+  );
 });
 
 test('hard-coded test and migration counts fail, and a module count must match the tree', () => {

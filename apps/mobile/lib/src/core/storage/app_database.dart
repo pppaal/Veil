@@ -83,6 +83,9 @@ class PendingMessages extends Table {
   // DateTime columns keep whole seconds, which would let two messages queued
   // in the same second come back from a restart in either order.
   IntColumn get queueOrder => integer().withDefault(const Constant(0))();
+  // The failed attempts the relay answered, which the 5-attempt budget
+  // counts; retry_count counts every attempt and sets the backoff.
+  IntColumn get answeredFailures => integer().withDefault(const Constant(0))();
 
   @override
   Set<Column<Object>> get primaryKey => {clientMessageId};
@@ -188,7 +191,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -308,6 +311,10 @@ class AppDatabase extends _$AppDatabase {
               'WHERE earlier.created_at < pending_messages.created_at '
               'OR (earlier.created_at = pending_messages.created_at AND earlier.rowid < pending_messages.rowid))',
             );
+          }
+          if (from < 14) {
+            // What is queued starts with none of its budget spent.
+            await migrator.addColumn(pendingMessages, pendingMessages.answeredFailures);
           }
           await _createIndexes();
         },

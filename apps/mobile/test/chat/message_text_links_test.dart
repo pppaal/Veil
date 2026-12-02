@@ -61,7 +61,9 @@ void main() {
   // A character that shows nothing (a control character, a zero-width
   // space) ends a word in the message as drawn, while the checker once read
   // links only from the text with it taken out: the link drawn here opened
-  // with no risk line.
+  // with no risk line. The last five draw a link with the host and path of
+  // one the checker read without it, but another port, a login, an escaped
+  // host or a port too long to be one: once it was taken as read already.
   testWidgets('every link drawn is a link the checker reads', (tester) async {
     const texts = [
       'Visit\u0001https://bit.ly/3abcde',
@@ -72,6 +74,11 @@ void main() {
       'Your parcel app: https://parcel-track.top/app.apk\u0001now',
       'Hi\u0001https://kakaobank-login.xyz',
       'USPS: pay the fee at https://www.usps.com/\u0001parcel-fee.xyz',
+      'See https://example.com or x\u0001https://example.com:8080',
+      'Hi https://example.com and x\u0001https://user@example.com',
+      'Visit https://example.com:44\u00013',
+      'See https://example.com or x\u0001https://ex%61mple.com',
+      'See https://example.com or x\u0001https://example.com:99999999999999999999',
     ];
     for (final text in texts) {
       final drawn = <FoundLink>[];

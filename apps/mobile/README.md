@@ -237,8 +237,9 @@ call. A verified sender gets at most the muted line. A file named `.apk`,
 on your own messages, the app's notices, or a message that did not open.
 An ask for the code from Move to a new phone gets the transfer-code line,
 urgent or not: warn from a new or changed account, the muted line from a
-known or saved one. The rules read Korean and English text; the app's
-screens stay English.
+known or saved one; one that also asks for a verification code gets the
+code line. The rules read Korean and English text; the app's screens stay
+English.
 They read the first 4,000 characters of a message after taking out
 characters that show nothing and reading each run of spaces as one, so
 invisible padding cannot push a scam past what they read; a link after that

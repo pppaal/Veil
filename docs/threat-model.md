@@ -89,7 +89,10 @@ privacy policy needed no change. The code is in
   newer "safety number changed" event can no longer clear that event
   (`identity_trust.dart`, `peer_session_resolver.dart`).
 - **Warnings.** Fixed rules (not a model) put one line under a message that
-  looks like a common scam, more readily from a new or changed account. A
+  looks like a common scam, more readily from a new or changed account; an
+  ask for the code from Move to a new phone is one. The rules read a
+  message's first 4,000 characters once characters that show nothing are
+  taken out, so invisible padding in front of a scam cannot hide it. A
   banner warns, until the account is verified, when a handle looks like a
   saved or verified contact's or when a new account says it is family.
 - **Links and app files.** A tap opens a link at once only for the user's

@@ -43,13 +43,111 @@ class NormalizedText {
   final List<TextToken> looseTokens;
 }
 
-/// The longest text the checker reads, in UTF-16 code units.
+/// The longest text the checker reads, in UTF-16 code units, counted after
+/// [checkedPart] has taken out what shows nothing.
 const maxCheckedLength = 4000;
 
-/// Every view of [text] (only its first [maxCheckedLength] units).
-NormalizedText normalizeText(String text) {
-  final limited = text.length > maxCheckedLength ? text.substring(0, maxCheckedLength) : text;
-  final folded = composeHangul(foldLookalikes(foldWidth(limited)));
+/// The part of a message the checker reads: [text] is the message with its
+/// invisible characters out, each run of white space one space (or one line
+/// break when the run holds one), a pile of combining marks cut to
+/// [_keptMarks], and the rest cut at [maxCheckedLength] units. Padding that
+/// shows nothing cannot push a scam past the cut. [end] is where in the
+/// message the reading stopped.
+class CheckedPart {
+  const CheckedPart(this.text, this.end);
+
+  final String text;
+  final int end;
+}
+
+/// Combining marks kept on one letter; the rest of a pile is padding.
+const _keptMarks = 4;
+
+/// [text] as the checker reads it ([CheckedPart]). Linear in the length of
+/// [text], and it stops once [maxCheckedLength] units are kept.
+CheckedPart checkedPart(String text) {
+  final out = StringBuffer();
+  var kept = 0;
+  var i = 0;
+  var spaceStart = -1;
+  var spaceRun = 0;
+  var spaceBreak = false;
+  var marks = 0;
+  var end = text.length;
+  while (i < text.length) {
+    final start = i;
+    var c = text.codeUnitAt(i++);
+    if (c >= 0xD800 && c <= 0xDBFF && i < text.length) {
+      final low = text.codeUnitAt(i);
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+        i++;
+      }
+    }
+    if (isInvisibleCharacter(c)) continue;
+    if (_isBlank(c)) {
+      if (spaceRun++ == 0) spaceStart = start;
+      if (c == 0x0A || c == 0x0D || c == 0x2028 || c == 0x2029) spaceBreak = true;
+      marks = 0;
+      continue;
+    }
+    if (isCombiningMark(c)) {
+      if (++marks > _keptMarks) continue;
+    } else {
+      marks = 0;
+    }
+    final units = c > 0xFFFF ? 2 : 1;
+    if (spaceRun > 0) {
+      if (kept + 1 > maxCheckedLength) {
+        end = spaceStart;
+        break;
+      }
+      out.write(spaceBreak ? '\n' : ' ');
+      kept++;
+      spaceRun = 0;
+      spaceBreak = false;
+    }
+    if (kept + units > maxCheckedLength) {
+      end = start;
+      break;
+    }
+    out.writeCharCode(c);
+    kept += units;
+  }
+  return CheckedPart(out.toString(), end);
+}
+
+// White space, and blanks that show as one (the Braille blank).
+bool _isBlank(int c) =>
+    c == 0x20 ||
+    (c >= 0x09 && c <= 0x0D) ||
+    c == 0x85 ||
+    c == 0xA0 ||
+    c == 0x1680 ||
+    (c >= 0x2000 && c <= 0x200A) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202F ||
+    c == 0x205F ||
+    c == 0x2800 ||
+    c == 0x3000;
+
+final _mark = RegExp(r'^\p{M}$', unicode: true);
+
+/// Whether [c] is a combining mark (an accent and the like, drawn on the
+/// letter before it).
+bool isCombiningMark(int c) {
+  if (c < 0x0300 || isHangulSyllable(c)) return false;
+  if (c <= 0x036F) return true;
+  return _mark.hasMatch(String.fromCharCode(c));
+}
+
+/// Every view of [text], as far as [checkedPart] reads it.
+NormalizedText normalizeText(String text) => normalizeChecked(checkedPart(text).text);
+
+/// Every view of [checked], a text [checkedPart] already read.
+NormalizedText normalizeChecked(String checked) {
+  final folded = composeHangul(foldLookalikes(foldWidth(checked)));
   final joined = joinSpacedLetters(folded);
   return NormalizedText._(folded, _spacedView(joined), _spacedView(folded), _compactView(joined));
 }

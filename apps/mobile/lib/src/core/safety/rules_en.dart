@@ -62,6 +62,27 @@ const enPinBack = ['pin on the back', 'scratch'];
 const enCode = ['verification code', 'the code i sent you', '6-digit code', 'one-time code', 'otp'];
 const enMistake = ['sent it to you by mistake'];
 
+/// Veil's own move code (Settings, Move to a new phone), named. Only the
+/// user's own new phone needs it, so an ask for it from anyone is the
+/// account-takeover script. A bank's transfer code is none, and "move code"
+/// counts only after a determiner ("can you move code into utils" is a
+/// programmer's ask).
+final enMoveCode = RegExp(
+  r'(?<![a-z0-9])(?:(?:the|your|my|that|this|a) move ?code|connection ?code'
+  r'|(?<!(?:bank|wire|swift|money) )transfer ?code|code (?:from|on) your old phone)(?![a-z0-9])',
+);
+
+/// The move screens by name: with "code" in the same message they mean the
+/// move code.
+const enMoveScreen = ['move to a new phone', 'move from another phone'];
+
+/// Words that point at a code the reader can see ("the code on your ...
+/// screen"): with the move code named they ask for it.
+const enCodeOnYours = [
+  'code on your', 'code it shows', 'code that shows', 'code you see', "what's the code", 'what is the code', //
+  'code you got',
+];
+
 /// A code that did not arrive, unless the reader's side is named.
 const enCodeTrouble = [
   "isn't coming", 'is not coming', 'not coming', "didn't get", "haven't got", "haven't received", //

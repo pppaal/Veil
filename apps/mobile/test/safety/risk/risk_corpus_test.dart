@@ -3,7 +3,10 @@
 // with exactly their reason, normal and everyday chat must not be flagged,
 // and the relationship matrix must give exactly its level. The holdout files,
 // written by a reviewer who did not read the word lists, are held to a
-// recall bar instead. A miss is fixed in the rules, never in the case.
+// recall bar instead. A miss is fixed in the rules, never in the case. A
+// case with "padding" has that text repeated "times" times in front of its
+// text: characters that show nothing must not push a scam past the part the
+// checker reads.
 
 import 'dart:convert';
 import 'dart:io';
@@ -20,7 +23,8 @@ class _Case {
         relationship = RiskRelationship.values.byName(json['relationship'] as String),
         startedByMe = json['startedByMe'] as bool? ?? false,
         earlier = [for (final e in json['earlier'] as List? ?? const []) e as String],
-        text = json['text'] as String,
+        written = json['text'] as String,
+        text = _padding(json['padding'] as Map<String, dynamic>?) + (json['text'] as String),
         level = RiskLevel.values.byName(json['level'] as String),
         reason = json['reason'] == null ? null : RiskReason.values.byName(json['reason'] as String),
         source = json['source'] as String?;
@@ -31,6 +35,7 @@ class _Case {
   final RiskRelationship relationship;
   final bool startedByMe;
   final List<String> earlier;
+  final String written;
   final String text;
   final RiskLevel level;
   final RiskReason? reason;
@@ -44,8 +49,11 @@ class _Case {
       );
 
   @override
-  String toString() => '$id (${relationship.name}) "$text"';
+  String toString() => '$id (${relationship.name}) "${text == written ? text : '(padded) $written'}"';
 }
+
+String _padding(Map<String, dynamic>? padding) =>
+    padding == null ? '' : (padding['text'] as String) * (padding['times'] as int);
 
 List<_Case> _load(String name) {
   final file = File('test/safety/risk/corpus/$name');

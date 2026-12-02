@@ -76,4 +76,56 @@ void main() {
     // Only the first 4000 code units are read.
     expect(normalizeText('a' * 5000).compact.length, maxCheckedLength);
   });
+
+  test('characters that show nothing are taken out before the 4000-unit cut, so padding cannot push a scam out', () {
+    const scam = '엄마 나 폰 고장났어 급하게 50만원만 보내줘';
+    final paddings = {
+      'zero-width space': '\u200b' * 4000,
+      'word joiner': '\u2060' * 4000,
+      'variation selector': '\ufe0f' * 4000,
+      'Hangul filler': '\u3164' * 4000,
+      'tag character': '\u{E0020}' * 2000,
+      'spaces': ' ' * 4000,
+      'line breaks': '\n' * 4000,
+      'no-break and ideographic spaces': '\u00a0\u3000' * 2000,
+      'Braille blank': '\u2800' * 4000,
+      'combining marks': '\u0301' * 4000,
+      'mixed': '\u200b \u3164\u0301' * 1000,
+    };
+    for (final MapEntry(key: kind, value: pad) in paddings.entries) {
+      final text = '$pad$scam';
+      final checked = checkedPart(text);
+      expect(checked.text, contains(scam), reason: kind);
+      expect(checked.end, text.length, reason: kind);
+      expect(normalizeText(text).spaced, contains('급하게 50만원만 보내줘'), reason: kind);
+    }
+
+    // A run of white space reads as one space, or one line break when it
+    // holds one; a pile of combining marks keeps four.
+    expect(checkedPart('돈   좀\t\t줘').text, '돈 좀 줘');
+    expect(checkedPart('보내 \n\n 고마워').text, '보내\n고마워');
+    expect(checkedPart('e\u0301').text, 'e\u0301');
+    expect(checkedPart('e${'\u0301' * 10}x').text, 'e${'\u0301' * 4}x');
+    expect(checkedPart('s  e  n  d money').text, 's e n d money');
+
+    // Visible text still counts: 4000 letters fill the part read, and the
+    // reading ends where the cut falls in the message.
+    final visible = '${'가' * 4000} 인증번호 알려줘';
+    expect(checkedPart(visible).text, '가' * 4000);
+    expect(checkedPart(visible).end, 4000);
+    final padded = '${'\u200b' * 100}${'a' * 4000}b';
+    expect(checkedPart(padded).text, 'a' * 4000);
+    expect(checkedPart(padded).end, 4100);
+    // A cut never splits a letter written as two units.
+    final emoji = '${'a' * 3999}\u{1F600}';
+    expect(checkedPart(emoji).text, 'a' * 3999);
+    expect(checkedPart(emoji).end, 3999);
+
+    // Reading stays linear on the largest body a message can hold.
+    final watch = Stopwatch()..start();
+    for (var i = 0; i < 20; i++) {
+      checkedPart('\u200b\u0301 ' * 21000);
+    }
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)), reason: '${watch.elapsedMilliseconds} ms');
+  });
 }

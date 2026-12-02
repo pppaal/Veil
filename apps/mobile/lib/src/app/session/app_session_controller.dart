@@ -322,7 +322,7 @@ class AppSessionController extends StateNotifier<AppSessionState> {
         final refreshed = await _apiClient.refreshAuth(refreshToken);
         final newAccess = refreshed['accessToken'] as String?;
         if (newAccess == null || newAccess.isEmpty || !stillThisSession()) return null;
-        return _adoptTokens(newAccess, refreshed['refreshToken'] as String?);
+        return _adoptTokens(newAccess, refreshed['refreshToken'] as String?, wipes: wipes);
       } on VeilApiException catch (error) {
         if (error.code == 'device_not_active') {
           await _signOutInactiveDevice(wipes);
@@ -367,7 +367,7 @@ class AppSessionController extends StateNotifier<AppSessionState> {
           state.deviceId != deviceId) {
         return null;
       }
-      return _adoptTokens(newAccess, verified['refreshToken'] as String?);
+      return _adoptTokens(newAccess, verified['refreshToken'] as String?, wipes: wipes);
     } on VeilApiException catch (error) {
       // The relay asked about this very device and handle: it has been
       // revoked, moved to another phone or its account deleted.
@@ -380,8 +380,15 @@ class AppSessionController extends StateNotifier<AppSessionState> {
     }
   }
 
-  Future<String> _adoptTokens(String accessToken, String? refreshToken) async {
-    await _storage.updateAccessTokens(accessToken: accessToken, refreshToken: refreshToken);
+  // A sign-out that begins while the pair is written deletes it afterwards
+  // (SecureStorageService.updateAccessTokens), and the state stays signed out.
+  Future<String?> _adoptTokens(String accessToken, String? refreshToken, {required int wipes}) async {
+    final stored = await _storage.updateAccessTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      unlessWipedSince: wipes,
+    );
+    if (!stored) return null;
     state = state.copyWith(
       accessToken: accessToken,
       refreshToken: refreshToken ?? state.refreshToken,

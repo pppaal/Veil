@@ -45,9 +45,11 @@ const _offlineErrorCodes = {
 // What a gateway in front of the relay answers while the relay itself is
 // down: Caddy's 502 during a restart, Cloudflare's 5xx (520-524) when the
 // origin does not answer and its 530 when the tunnel is down, as when the
-// home server sleeps. The relay never saw the frame, so these count as
-// offline: retried with backoff, outside the attempt budget. A blob upload
-// stays under the budget, since each retry sends the whole blob again.
+// home server sleeps. These count as offline: retried with backoff, outside
+// the attempt budget. The relay may still have taken a frame a 502, 504 or
+// 524 cut off, but a resend is harmless: it deduplicates by clientMessageId.
+// A blob upload stays under the budget, since each retry sends the whole
+// blob again.
 const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};
 
 bool _relayOutOfReach(VeilApiException error) {

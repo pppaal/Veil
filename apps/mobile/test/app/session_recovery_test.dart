@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veil_mobile/src/app/app_state.dart';
 import 'package:veil_mobile/src/core/crypto/mock_crypto_engine.dart';
@@ -12,13 +14,30 @@ import '../support/memory_secure_store.dart';
 // through the gate every 401 goes through; a device the relay no longer
 // has signs out once and tries nothing more.
 
+// A keystore whose write of [heldKey] waits for [release].
+class _HoldingStore extends MemorySecureStore {
+  String? heldKey;
+  final Completer<void> reached = Completer<void>();
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (key == heldKey) {
+      heldKey = null;
+      reached.complete();
+      await release.future;
+    }
+    await super.write(key: key, value: value);
+  }
+}
+
 class _Phone {
   _Phone() {
     relay = FakeAccountRelay(tokenRefresher: () => session.refreshSession());
   }
 
   late final FakeAccountRelay relay;
-  final MemorySecureStore store = MemorySecureStore();
+  final _HoldingStore store = _HoldingStore();
   late final SecureStorageService storage = SecureStorageService(store);
   late final AppSessionController session = AppSessionController(storage, relay, createDefaultCryptoAdapter());
 
@@ -116,6 +135,24 @@ void main() {
     expect(await phone.storage.hasDeviceSecretRefs(), isTrue);
 
     expect(await phone.refreshAfter401(), isNotNull);
+  });
+
+  test('a sign-out that begins while a renewed pair is written leaves neither token in the keystore', () async {
+    final phone = _Phone();
+    await phone.register('atlas');
+    phone.store.heldKey = 'veil.session.access_token';
+
+    final refreshing = phone.refreshAfter401();
+    await phone.store.reached.future;
+    final wiping = phone.session.wipeLocalDeviceState();
+    phone.store.release.complete();
+
+    expect(await refreshing, isNull);
+    await wiping;
+    expect(phone.session.state.isAuthenticated, isFalse);
+    expect(phone.session.state.accessToken, isNull);
+    expect(phone.store.values.keys.where((key) => key.startsWith('veil.session.')), isEmpty);
+    expect(await phone.storage.readSession(), isNull);
   });
 
   group('a device the relay no longer has signs out, once', () {

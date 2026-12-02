@@ -91,6 +91,8 @@ void main() {
       'Braille blank': '\u2800' * 4000,
       'combining marks': '\u0301' * 4000,
       'mixed': '\u200b \u3164\u0301' * 1000,
+      'control characters': '\u0001\u001f\u007f\u0080\u009f' * 800,
+      'format marks and the null notehead': '\ufff9\u{13430}\u{1D159}' * 1000,
     };
     for (final MapEntry(key: kind, value: pad) in paddings.entries) {
       final text = '$pad$scam';
@@ -107,6 +109,10 @@ void main() {
     expect(checkedPart('e\u0301').text, 'e\u0301');
     expect(checkedPart('e${'\u0301' * 10}x').text, 'e${'\u0301' * 4}x');
     expect(checkedPart('s  e  n  d money').text, 's e n d money');
+    // A control character that is no white space shows nothing and is taken
+    // out, inside a word too; tabs and line breaks stay white space.
+    expect(checkedPart('돈\u0000좀\u0085줘\u009f').text, '돈좀 줘');
+    expect(checkedPart('a\tb\u000bc').text, 'a b c');
 
     // Visible text still counts: 4000 letters fill the part read, and the
     // reading ends where the cut falls in the message.

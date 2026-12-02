@@ -154,16 +154,19 @@ NormalizedText normalizeChecked(String checked) {
 
 // Step 1: characters that show nothing: every default-ignorable code point
 // (soft hyphen, zero-width and direction marks, fillers, variation and
-// Mongolian selectors, tag characters and the rest), so one placed inside a
-// word cannot split it.
-const _invisibleSingles = <int>{0x00AD, 0x034F, 0x061C, 0x3164, 0xFEFF, 0xFFA0};
+// Mongolian selectors, tag characters and the rest), the control characters
+// that are no white space, the interlinear annotation and hieroglyph format
+// marks and the musical null notehead, so one placed inside a word cannot
+// split it.
+const _invisibleSingles = <int>{0x00AD, 0x034F, 0x061C, 0x3164, 0xFEFF, 0xFFA0, 0x1D159};
 const _invisibleRanges = <(int, int)>[
   (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), //
-  (0x2060, 0x206F), (0xFE00, 0xFE0F), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
-  (0xE0000, 0xE0FFF),
+  (0x2060, 0x206F), (0xFE00, 0xFE0F), (0xFFF0, 0xFFFB), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3),
+  (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
 ];
 
 bool isInvisibleCharacter(int c) {
+  if (c < 0xA0) return c < 0x09 || (c >= 0x0E && c <= 0x1F) || (c >= 0x7F && c != 0x85);
   if (c < 0xAD) return false;
   if (_invisibleSingles.contains(c)) return true;
   for (final (from, to) in _invisibleRanges) {

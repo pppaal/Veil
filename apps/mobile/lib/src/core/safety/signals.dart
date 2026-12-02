@@ -280,8 +280,13 @@ final _enCodeHelp = englishPattern(enCodeHelp);
 final _enInvestPitch = englishPattern(enInvestPitch);
 final _enNotAccountNear = englishPattern(enNotAccountNear);
 final _enAccountWord = englishPattern(['account']);
-final _enMoveScreen = englishPattern(enMoveScreen);
-final _enCodeWord = englishPattern(['code']);
+// A move screen with "code" at most six words before or after it, and no
+// other code's noun ("zip code") right before it.
+final _enMoveScreenCode = () {
+  final screen = '(?:${enMoveScreen.map(_phrase).join('|')})';
+  final code = '(?<!(?<![a-z])(?:${enOtherCodes.join('|')}) )code(?![a-z])';
+  return RegExp('(?<![a-z])$screen[^ ]*(?: [^ ]+){0,6}? $code|$code[^ ]*(?: [^ ]+){0,6}? $screen(?![a-z])');
+}();
 final _enCodeOnYours = englishPattern(enCodeOnYours);
 final _returnWords = '(?:${[...koReturnWords, ...enReturnWords].join('|')})';
 // A loss (-20%, 마이너스 20%) is no high return.
@@ -317,10 +322,15 @@ final _koPhoneShape = RegExp(r'^(?:01[016789][\- ]?\d{3,4}[\- ]?\d{4}|0\d{1,2}[\
 // A real year-month-day, a whole group of the run: account layouts such as
 // 3333-01-2345678 (Kakao Bank) or 123456-01-123456 (Post Office) are none.
 final _dateShape = RegExp(r'(?:^| )(?:19|20)\d{2}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?:$| )');
-// A hyphenated run with no bank word near it is an account only beside an
-// ask, and never a resident registration number, a list of years or any
-// phone number (+82-10-1234-5678 included).
+// A hyphenated run with no bank word near it is an account only when an ask
+// sends money to it, and never a resident registration number, a list of
+// years or any phone number (+82-10-1234-5678 and 82-10-1234-5678 included).
 final _hyphenatedRun = RegExp(r'^\d{2,8}(?:-\d{1,8}){1,3}$');
+final _koreanPhoneNoPlus = RegExp(r'^82[\- ]?0?(?:1[016789]|[2-6]\d?)[\- ]?\d{3,4}[\- ]?\d{4}$');
+// "to 1234-5678-9012", "into my 1234-...": the run is where money goes.
+final _enToRun = RegExp(r'(?<![a-z])(?:to|into)(?: (?:this|that|my|the|our))?(?: (?:one|number|no|acct))?\.?:? ?$');
+final _enSendHere = englishPattern(enSendHere);
+final _enSendVerb = englishPattern(enSendVerbs);
 final _residentNumber = RegExp(r'^\d{6}-\d{7}$');
 final _years = RegExp(r'^(?:19|20)\d{2}(?:-(?:19|20)\d{2})+$');
 final _iban = RegExp(r'(?<![a-z0-9])[a-z]{2}\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,3})?(?![a-z0-9])');
@@ -336,7 +346,25 @@ final _appFileName = RegExp(r'(?<![a-z0-9_\-])[a-z0-9_\-]+\.(?:apk|xapk|apks)(?!
 // A piece of the spaced view with its spaces and kept punctuation removed.
 String _compactOf(String spaced) => spaced.replaceAll(RegExp('[ .,!?:;\'"\\-/@£\$₩%]'), '');
 
-bool _hasAccountNumber(NormalizedText text, {required bool ask}) {
+/// Whether an ask sends money to the digit run [m]: a sending verb with the
+/// run as where it goes (the run with 로 after it, 여기로 넣어줘, "to" just
+/// before it, "transfer to this"). 확인해줘, 알려줘, "check" and "confirm" send
+/// nothing, and neither does 보내줘 alone ("send me the coupon number").
+bool _sendsMoneyTo(NormalizedText text, Match m) {
+  final spaced = text.spaced;
+  final after = _compactOf(spaced.substring(m.end));
+  final koPlace = after.startsWith('로') || after.startsWith('으로') || koSendHere.any(text.compact.contains);
+  if (koPlace && koSendVerbs.any(text.compact.contains)) return true;
+  final enPlace = _enToRun.hasMatch(spaced.substring(0, m.start)) || _english(text, _enSendHere);
+  return enPlace && _english(text, _enSendVerb);
+}
+
+/// Whether [text] holds an account number: a digit run with a bank or
+/// account word near it, or, when an ask sends money to it ([moneyNamed]:
+/// the text names money or an amount, or [_sendsMoneyTo]), a hyphenated run
+/// of 11 to 14 digits that is no phone, resident registration number or list
+/// of years.
+bool _hasAccountNumber(NormalizedText text, {required bool ask, required bool moneyNamed}) {
   final spaced = text.spaced;
   for (final m in _digitGroups.allMatches(spaced)) {
     final run = m[0]!.trim();
@@ -361,7 +389,9 @@ bool _hasAccountNumber(NormalizedText text, {required bool ask}) {
         !_residentNumber.hasMatch(run) &&
         !_years.hasMatch(run) &&
         !_isWholePhone(run) &&
-        !(text.folded.contains('+$run') && _isWholePhone('+$run'))) {
+        !_koreanPhoneNoPlus.hasMatch(run) &&
+        !(text.folded.contains('+$run') && _isWholePhone('+$run')) &&
+        (moneyNamed || _sendsMoneyTo(text, m))) {
       return true;
     }
   }
@@ -443,44 +473,69 @@ bool _startsWithKin(List<TextToken> tokens) {
       _isGluedKinClaim(first);
 }
 
-/// A kin word glued to the claim that it is me (엄마나야, 아빠저예요).
-bool _isGluedKinClaim(String word) => koKin.any((k) => word.startsWith(k) && koMeClaim.contains(word.substring(k.length)));
+final _gluePunctuation = RegExp(r'[.,!?~\-:;…·]');
+
+/// A kin word glued to the claim that it is me (엄마나야, 아빠저예요,
+/// 엄마!나야, 엄마딸이야).
+bool _isGluedKinClaim(String word) {
+  final w = word.replaceAll(_gluePunctuation, '');
+  return koKin.any((k) {
+    if (!w.startsWith(k)) return false;
+    final rest = w.substring(k.length);
+    return koMeClaim.contains(rest) || koGluedMeClaim.contains(rest);
+  });
+}
 
 bool _hasGluedKinClaim(NormalizedText t) => [...t.tokens, ...t.looseTokens].any((w) => _isGluedKinClaim(w.text));
 
+final _gluedAmount = RegExp('^[일이삼사오육칠팔구십백\\d]+[만천]원');
+
 /// 돈 glued in one word to a money verb or an ask after it (돈좀보내줘,
-/// 돈줘, 돈필요해), with nothing or one of [koMoneyGluedBefore] before it
-/// (급하게돈좀, 나급하게돈필요해): 돈까스, 돈암동 and 사돈 are none.
+/// 돈줘, 돈필요해, 돈을보내줘, 돈.좀.보내.줘, 돈오만원만), with nothing, a
+/// mark or one of [koMoneyGluedBefore] before it (급하게돈좀, 급해!돈줘,
+/// 나급하게돈필요해): 돈까스, 돈암동 and 사돈 are none.
 bool _hasGluedMoney(NormalizedText t) {
   for (final token in [...t.tokens, ...t.looseTokens]) {
     final w = token.text;
-    var at = w.indexOf('돈');
-    while (at >= 0) {
+    for (var at = w.indexOf('돈'); at >= 0; at = w.indexOf('돈', at + 1)) {
       final before = w.substring(0, at);
-      final after = w.substring(at + 1);
-      if ((before.isEmpty || koMoneyGluedBefore.any(before.endsWith)) && koMoneyGlued.any(after.startsWith)) {
-        return true;
+      if (before.isNotEmpty &&
+          isHangulSyllable(before.codeUnitAt(before.length - 1)) &&
+          !koMoneyGluedBefore.any(before.endsWith)) {
+        continue;
       }
-      at = w.indexOf('돈', at + 1);
+      final after = w.substring(at + 1).replaceAll(_gluePunctuation, '');
+      final particle = after.startsWith('을') || after.startsWith('이');
+      for (final rest in [after, if (particle) after.substring(1)]) {
+        if (koMoneyGlued.any(rest.startsWith) || _gluedAmount.hasMatch(rest)) return true;
+      }
     }
   }
   return false;
 }
 
 /// Veil's move code named, or a move screen named with 코드 just after it
-/// or "code" anywhere in the message.
+/// (no other code's noun right before it: 와이파이 코드) or "code" a few
+/// words from it. 코드 a programmer works on (코드 리뷰) is none.
 bool _hasMoveCode(NormalizedText t) {
   final compact = t.compact;
-  if (koMoveCode.any(compact.contains) || _english(t, enMoveCode)) return true;
-  for (final screen in koMoveScreen) {
-    var at = compact.indexOf(screen);
-    while (at >= 0) {
-      final code = compact.indexOf('코드', at + screen.length);
-      if (code >= 0 && code - at - screen.length <= koMoveCodeGap) return true;
-      at = compact.indexOf(screen, at + 1);
+  bool codeWork(int after) => koCodeWork.any((w) => compact.startsWith(w, after));
+  for (final word in koMoveCode) {
+    for (var at = compact.indexOf(word); at >= 0; at = compact.indexOf(word, at + 1)) {
+      if (!codeWork(at + word.length)) return true;
     }
   }
-  return _english(t, _enMoveScreen) && _english(t, _enCodeWord);
+  if (_english(t, enMoveCode)) return true;
+  for (final screen in koMoveScreen) {
+    for (var at = compact.indexOf(screen); at >= 0; at = compact.indexOf(screen, at + 1)) {
+      final from = at + screen.length;
+      final code = compact.indexOf('코드', from);
+      if (code < 0 || code - from > koMoveCodeGap) continue;
+      final between = compact.substring(from, code);
+      if (!koOtherCodes.any(between.endsWith) && !codeWork(code + 2)) return true;
+    }
+  }
+  return _english(t, _enMoveScreenCode);
 }
 
 bool _hasDeviceStory(NormalizedText text) {
@@ -550,7 +605,10 @@ RiskSignals detectSignals(String text) {
   mark(Signal.ask, _hasAsk(t));
   mark(Signal.money, ko(koMoney) || _hasGluedMoney(t) || en(_enMoney));
   mark(Signal.amount, _hasAmount(t));
-  mark(Signal.account, _hasAccountNumber(t, ask: s.contains(Signal.ask)));
+  mark(
+    Signal.account,
+    _hasAccountNumber(t, ask: s.contains(Signal.ask), moneyNamed: s.contains(Signal.money) || s.contains(Signal.amount)),
+  );
   mark(Signal.thirdParty, ko(koThirdParty) || en(_enThirdParty));
   mark(
     Signal.secrecy,

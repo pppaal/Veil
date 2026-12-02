@@ -129,15 +129,16 @@ final _patterns = <_Pattern>[
   ),
   // P4 code. Someone the user knows asking how to fix their own code that
   // never came asks for nothing of the user's (codeTrouble). An ask for
-  // Veil's move code scores lower: warn from a new or changed account, mild
-  // from a known one (a child may be setting up a parent's new phone).
+  // Veil's move code scores lower, urgent or not: warn from a new or changed
+  // account, mild from a known or saved one (a child may be setting up a
+  // parent's new phone).
   _Pattern(
     {Signal.codeAsk, Signal.moveCodeAsk},
     (s, who) {
       if (s.contains(Signal.codeAsk) && (_notTrusted(who) || !s.contains(Signal.codeTrouble))) {
         return _sum(s, const {Signal.codeAsk: 7, Signal.urgency: 1, Signal.mistake: 2});
       }
-      return s.contains(Signal.moveCodeAsk) ? _sum(s, const {Signal.moveCodeAsk: 5, Signal.urgency: 1}) : 0;
+      return s.contains(Signal.moveCodeAsk) ? 5 : 0;
     },
     (_) => RiskReason.asksForCode,
   ),

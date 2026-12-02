@@ -3376,6 +3376,12 @@ abstract class AppLocalizations {
   /// **'Asks for a verification code. Don\'t share it.'**
   String get riskLineCode;
 
+  /// Line under a message that asks for the transfer code from Move to a new phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks for your transfer code. Don\'t share it.'**
+  String get riskLineTransferCode;
+
   /// Line under a message that asks for ID or card details.
   ///
   /// In en, this message translates to:

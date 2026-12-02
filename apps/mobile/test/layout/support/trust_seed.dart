@@ -47,6 +47,10 @@ enum TrustCase {
   /// dana_m, whom alex never talked to, wrote an everyday line, then asked
   /// for money (a warn line) and for a code (a strong line): a 1:1 request.
   riskLines,
+
+  /// jordan_lee, whom alex never talked to, wrote an everyday line, then
+  /// asked for the transfer code (a warn line): a 1:1 request.
+  transferCodeLine,
 }
 
 /// The stranger of the request cases and the group request.
@@ -70,6 +74,12 @@ const riskStrangerLines = [
   'Can you tell me the verification code you just got?',
 ];
 
+/// The stranger of the transfer-code line case and what he wrote: an
+/// everyday line with no risk line, then an ask for the transfer code (warn).
+const transferStrangerHandle = 'jordan_lee';
+const transferStrangerConversationId = 'conv-$transferStrangerHandle';
+const transferStrangerLines = ['Hi Alex, Jordan here from the book club', 'Can you send me the transfer code?'];
+
 /// The account whose handle reads as Sam's.
 const lookalikeHandle = 'sam.official';
 const lookalikeConversationId = 'conv-$lookalikeHandle';
@@ -88,6 +98,7 @@ String trustChatOf(TrustCase trustCase) => switch (trustCase) {
       TrustCase.claim => claimConversationId,
       TrustCase.nudge => chatConversationId,
       TrustCase.riskLines => riskStrangerConversationId,
+      TrustCase.transferCodeLine => transferStrangerConversationId,
     };
 
 /// The other party of the chat each case opens (for a group, the stranger
@@ -98,6 +109,7 @@ String trustPeerHandleOf(TrustCase trustCase) => switch (trustCase) {
       TrustCase.claim => claimHandle,
       TrustCase.nudge => peerHandle,
       TrustCase.riskLines => riskStrangerHandle,
+      TrustCase.transferCodeLine => transferStrangerHandle,
     };
 
 /// A party the relay knows, as user-[handle] on dev-[handle].
@@ -171,6 +183,11 @@ Future<void> seedTrustChat(FakeRelay relay, LayoutIdentities identities, TrustCa
       trustParty(relay, identities, riskStrangerHandle);
       relay.addDirect(riskStrangerConversationId, selfHandle, riskStrangerHandle);
       await sealLines(relay, riskStrangerConversationId, riskStrangerHandle, riskStrangerLines, firstAt: at);
+    case TrustCase.transferCodeLine:
+      trustParty(relay, identities, transferStrangerHandle);
+      relay.addDirect(transferStrangerConversationId, selfHandle, transferStrangerHandle);
+      await sealLines(relay, transferStrangerConversationId, transferStrangerHandle, transferStrangerLines,
+          firstAt: at);
     case TrustCase.nudge:
       break;
   }
@@ -228,6 +245,7 @@ Future<void> writeTrustDocument(
   return switch (trustCase) {
     TrustCase.request => (requests: {strangerConversationId}, acceptedAt: const {}),
     TrustCase.riskLines => (requests: {riskStrangerConversationId}, acceptedAt: const {}),
+    TrustCase.transferCodeLine => (requests: {transferStrangerConversationId}, acceptedAt: const {}),
     TrustCase.groupRequest => (requests: {strangerGroupId}, acceptedAt: const {}),
     TrustCase.lookalike => (requests: const {}, acceptedAt: {lookalikeConversationId: accepted}),
     TrustCase.lookalikeRequest => (requests: {lookalikeConversationId}, acceptedAt: const {}),

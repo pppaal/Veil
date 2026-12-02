@@ -90,9 +90,11 @@ privacy policy needed no change. The code is in
   (`identity_trust.dart`, `peer_session_resolver.dart`).
 - **Warnings.** Fixed rules (not a model) put one line under a message that
   looks like a common scam, more readily from a new or changed account; an
-  ask for the code from Move to a new phone is one. The rules read a
-  message's first 4,000 characters once characters that show nothing are
-  taken out, so invisible padding in front of a scam cannot hide it. A
+  ask for the code from Move to a new phone is one, and its line names the
+  transfer code. The rules read a message's first 4,000 characters once
+  characters that show nothing are taken out, so invisible padding in front
+  of a scam cannot hide it, and they read every link the chat underlines
+  there, even one such a character splits from the word before it. A
   banner warns, until the account is verified, when a handle looks like a
   saved or verified contact's or when a new account says it is family.
 - **Verifying.** Everything above eases for a verified account: its

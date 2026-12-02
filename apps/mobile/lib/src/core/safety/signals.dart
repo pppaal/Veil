@@ -587,13 +587,26 @@ bool _hasAuthorityInWord(NormalizedText t) =>
     splitShortWords(t).any(koAuthorityInWord.hasMatch);
 
 /// Every signal in [text]. Links are read from the text before look-alike
-/// letters are folded, so a host written in Cyrillic stays odd.
+/// letters are folded, so a host written in Cyrillic stays odd. They are
+/// read twice: once with the characters that show nothing taken out, and
+/// once as the chat screen finds them (MessageText: the message as written,
+/// up to where [checkedPart] stops), where such a character still ends a
+/// word. A link of the second reading that the first did not read the same
+/// (another host or path) is read too, so every link a tap can open is
+/// checked; its place is in the message as written.
 RiskSignals detectSignals(String text) {
-  final checked = checkedPart(text).text;
+  final part = checkedPart(text);
+  final checked = part.text;
   final t = normalizeChecked(checked);
   final compact = t.compact;
   final linkText = foldWidth(checked);
-  final links = findLinks(linkText);
+  final joined = findLinks(linkText);
+  final read = {for (final l in joined) (l.host, l.path)};
+  final drawn = [
+    for (final l in findLinks(text.substring(0, part.end)))
+      if (!read.contains((l.host, l.path))) l,
+  ];
+  final links = [...joined, ...drawn];
   final s = <Signal>{};
   void mark(Signal signal, bool present) {
     if (present) s.add(signal);
@@ -644,7 +657,9 @@ RiskSignals detectSignals(String text) {
   mark(Signal.softShortener, links.any(isSoftShortLink));
   mark(Signal.lookalikeDomain, links.any((l) => isLookalikeHost(l.host)));
   mark(Signal.riskyHost, links.any(hasRiskyHost));
-  mark(Signal.officialDomain, allLinksOfficial(linkText, links));
+  // allLinksOfficial holds the places of [joined] against [linkText]; the
+  // links drawn have places in the message as written.
+  mark(Signal.officialDomain, allLinksOfficial(linkText, joined) && drawn.every(isOfficialLink));
 
   mark(Signal.kin, ko(koKin) || _hasGluedKinClaim(t) || en(_enKin));
   mark(Signal.socialKin, ko(koSocialKin));

@@ -20,7 +20,8 @@ import '../../conversations/presentation/conversation_list_logic.dart';
 /// previews or expands a link; it is found in the text alone, and only in
 /// the part the scam checker reads ([checkedPart]: the first
 /// [maxCheckedLength] code units once characters that show nothing are taken
-/// out): a link after that is plain text, so no link opens unchecked.
+/// out): a link after that is plain text. The checker reads each link found
+/// here too (detectSignals), so no link opens unchecked.
 class MessageText extends StatefulWidget {
   const MessageText({
     super.key,

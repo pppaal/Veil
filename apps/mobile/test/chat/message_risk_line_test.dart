@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:veil_mobile/src/core/crypto/crypto_engine.dart';
 import 'package:veil_mobile/src/core/safety/message_risk.dart';
+import 'package:veil_mobile/src/core/safety/rule_risk_checker.dart';
 import 'package:veil_mobile/src/core/theme/veil_theme.dart';
 import 'package:veil_mobile/src/features/chat/presentation/message_bubble.dart';
 import 'package:veil_mobile/src/features/chat/presentation/message_risk_line.dart';
@@ -126,5 +127,26 @@ void main() {
     final lineHeight = tester.widget<Text>(find.text(l10n.riskLineNewPhoneClaim)).style!.fontSize! * 2;
     expect(long.height, lessThan(lineHeight * 3));
     expect(tester.takeException(), isNull);
+  });
+
+  // The app calls the code from Move to a new phone the transfer code
+  // everywhere else; the line under an ask for it does too, at the level an
+  // ask for it always had.
+  testWidgets('an ask for the transfer code gets the transfer-code line', (tester) async {
+    const checker = RuleRiskChecker();
+    const body = 'send me the transfer code';
+    for (final (relationship, level) in [
+      (RiskRelationship.changed, RiskLevel.warn),
+      (RiskRelationship.known, RiskLevel.mild),
+    ]) {
+      final risk = checker.assess(MessageRiskInput(text: body, relationship: relationship));
+      expect(risk, MessageRisk(level: level, reason: RiskReason.asksForTransferCode), reason: relationship.name);
+      await _pump(tester, risk: risk, body: body);
+      expect(find.text("Asks for your transfer code. Don't share it."), findsOneWidget, reason: relationship.name);
+      expect(find.text(l10n.riskLineCode), findsNothing);
+    }
+    // Every reason has a line of its own.
+    final lines = {for (final reason in RiskReason.values) riskLineText(l10n, reason)};
+    expect(lines, hasLength(RiskReason.values.length));
   });
 }

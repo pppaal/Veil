@@ -338,8 +338,9 @@ export class AuthService {
 
     if (!familyId) {
       // A token issued before tokens carried their family id. It still
-      // rotates, into one that does: the mobile app has no way back in
-      // without its refresh token. Its replay cannot be told from garbage, so
+      // rotates, into one that does: a refused token costs the phone a fresh
+      // device-key sign-in, and builds from before that fallback have no way
+      // back in at all. Its replay cannot be told from garbage, so
       // it alone leaves a marker, with the UTC-midnight expiry of the token
       // that replaces it. No pre-upgrade token outlives its 30-day TTL, so
       // this branch, and the markers, end 31 days after the upgrade.

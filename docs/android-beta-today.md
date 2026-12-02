@@ -121,10 +121,11 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
 
    No slash at the end. The build stops with an error if either one looks
    wrong.
-2. Make the beta key, once, before anyone installs the app. Every build is
-   then signed with it, so a newer APK installs over the old app and keeps
-   the account. Without it, GitHub signs each build with a throwaway key, and
-   an update means uninstalling, which deletes the account. On the PC, in Git
+2. Make the beta key, once, before anyone installs the app. Every build from
+   **Run workflow** or a push to `main` is then signed with it, so a newer APK
+   installs over the old app and keeps the account. Pull request builds never
+   are. Without the key, GitHub signs each build with a throwaway key, and an
+   update means uninstalling, which deletes the account. On the PC, in Git
    Bash (Terminal on a Mac), run:
 
    ```bash
@@ -159,7 +160,8 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
 5. At the bottom of the run page, under **Artifacts**, the name must be
    `veil-android-profile-veil.example.com`. If it ends in `-throwaway-key`,
    the build did not find the beta key: check the three secrets and start a
-   new run. If it says `veil-android-debug-points-at-localhost`, the build did
+   new run. A pull request run always ends in `-throwaway-key`, whatever the
+   secrets: build with **Run workflow** instead. If it says `veil-android-debug-points-at-localhost`, the build did
    not see the variables: check them and start a new run.
 
 ## 4. Install the app (phone)
@@ -262,9 +264,10 @@ docker compose --env-file .env.beta -f docker-compose.demo.yml --profile tunnel 
 ```
 
 After a reboot the containers start again once Docker is running. Adding
-`-v` to the stop command deletes every account and message on the server;
-after that, every tester has to clear the app's storage (Android **Settings >
-Apps > Veil > Storage**) and sign up again.
+`-v` to the stop command deletes every account and message on the server.
+After that, each tester's app signs itself out the next time it reaches the
+server, and the tester signs up again. The old handles are free again, since
+the server no longer knows them.
 
 When the test is over, delete the two GitHub variables and the three secrets
 from step 3. While the variables are set, every build of this repository, pull
@@ -273,11 +276,14 @@ requests and `main` included, makes an APK for your server.
 ## No domain (quick tunnel)
 
 Cloudflare can give you a random `trycloudflare.com` address without a domain
-or a token. It works for a one-day test, with a big catch: the address changes
+or a token. It works for a one-day test, with a catch: the address changes
 every time the tunnel restarts (a closed terminal, a reboot). A new address
-means new GitHub variables, a new APK, and every tester uninstalling and
-signing up again with a new handle (the old accounts stay on your server, so
-their handles stay taken).
+means new GitHub variables and a new APK. With the beta key from step 3,
+testers install that APK over the old app as in
+[Updating the app](#updating-the-app), and their accounts stay. An APK from a
+`-throwaway-key` artifact can't be updated: each tester uninstalls it, which
+deletes the account, and signs up again with a new handle (the old accounts
+stay on your server, so their handles stay taken).
 
 Skip step 1. Do this in place of step 2:
 

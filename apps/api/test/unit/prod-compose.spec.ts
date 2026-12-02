@@ -158,8 +158,10 @@ describe('docker-compose.prod.yml redis', () => {
     expect(command.filter((arg) => arg === '--appendonly')).toHaveLength(1);
   });
 
-  // Refresh tokens exist only in Redis and the mobile app cannot yet
-  // re-authenticate without one, so a restart must not wipe them.
+  // Refresh tokens exist only in Redis. A phone whose token is gone signs in
+  // again with its device key over a fresh challenge, but a snapshot spares
+  // every phone that sign-in after a restart (and older builds cannot do it),
+  // and keeps the other live keys.
   it('still snapshots the live keys', () => {
     const command = serviceCommand(read('docker-compose.prod.yml'), 'redis');
     const save = command.indexOf('--save');

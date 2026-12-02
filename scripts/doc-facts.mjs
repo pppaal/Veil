@@ -249,9 +249,10 @@ export const STALE_STATEMENTS = [
     // limit, so five 503s from a gateway in a row would fail a message. A
     // gateway's answer for a relay that is down (Caddy's 502 during a
     // restart, Cloudflare's 520-524 and 530 while the home server sleeps)
-    // is retried like no answer at all, outside the limit. A sentence that
-    // puts a 5xx or a retryable error under the limit has to name that
-    // exception.
+    // is retried like no answer at all, and not counted against the limit:
+    // the outbox counts the failures the relay answered (answeredFailures),
+    // not every attempt. A sentence that puts a 5xx or a retryable error
+    // under the limit has to name that exception.
     id: 'gateway-statuses-spend-attempts',
     fact:
       "the phone retries a gateway's 502, 503, 504, 520-524 or 530 without spending " +
@@ -265,6 +266,15 @@ export const STALE_STATEMENTS = [
         file: 'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart',
         pattern:
           /\bif \(error is VeilApiException && _relayOutOfReach\(error\)\) \{\s*return true;/,
+      },
+      {
+        file: 'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart',
+        pattern:
+          /\bfinal answeredFailures = outOfReach \? record\.answeredFailures : record\.answeredFailures \+ 1;/,
+      },
+      {
+        file: 'apps/mobile/lib/src/features/conversations/data/messenger/outbox_service.dart',
+        pattern: /\bafterFailedAttempt\(latest, error,/,
       },
     ],
     statements: [

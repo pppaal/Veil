@@ -304,13 +304,7 @@ class OutboxService {
   Future<void> _send(PendingMessageRecord pending, DateTime now) async {
     if (_pending.isCanceled(pending.clientMessageId)) return;
     final hasAttachment = pending.attachmentUploadDraft != null;
-    var marked = pending.copyWith(
-      retryCount: pending.retryCount + 1,
-      lastAttemptAt: now,
-      nextRetryAt: null,
-      state: hasAttachment ? MessageDeliveryState.uploading : MessageDeliveryState.pending,
-      errorMessage: null,
-    );
+    var marked = startAttempt(pending, now);
     await _pending.save(marked);
     _setLocalState(pending.clientMessageId, marked.state);
     if (marked.attachmentUploadDraft case final draft?) {
@@ -370,16 +364,7 @@ class OutboxService {
       // prepare() saves each step it completes (its ticket). Building on
       // the copy taken before it ran would drop it.
       final latest = _pending[marked.clientMessageId] ?? marked;
-      final isTransient = shouldRetryAutomatically(error, latest.retryCount);
-      final failed = latest.copyWith(
-        state: !isTransient
-            ? MessageDeliveryState.failed
-            : latest.attachmentUploadDraft == null
-                ? MessageDeliveryState.pending
-                : MessageDeliveryState.uploading,
-        nextRetryAt: isTransient ? now.add(retryDelayForAttempt(latest.retryCount)) : null,
-        errorMessage: formatUserFacingError(error),
-      );
+      final failed = afterFailedAttempt(latest, error, now: now, errorMessage: formatUserFacingError(error));
       await _pending.save(failed);
       _setLocalState(marked.clientMessageId, failed.state, errorMessage: failed.errorMessage);
       _attachments.trackRecord(failed, afterFailure: true);

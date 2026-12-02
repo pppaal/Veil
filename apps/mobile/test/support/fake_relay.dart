@@ -134,6 +134,13 @@ class FakeRelay {
   /// Blob PUTs to fail as an unreachable network makes them.
   int failUploads = 0;
 
+  /// HTTP statuses to answer the blob PUTs after those with, one per PUT,
+  /// as the real client reports a refused upload.
+  final List<int> uploadStatuses = [];
+
+  /// Every blob PUT tried, the failed ones included.
+  int blobPuts = 0;
+
   /// The attachment id of every download ticket asked for, in order. A
   /// non-UUID id is refused by the client before it gets here.
   final List<String> downloadTicketRequests = [];
@@ -953,9 +960,15 @@ class FakeRelayClient extends VeilApiClient {
     AttachmentUploadCancellationSignal? cancellationSignal,
   }) async {
     final bytes = await (file as File).readAsBytes();
+    relay.blobPuts += 1;
     if (relay.failUploads > 0) {
       relay.failUploads -= 1;
       throw VeilApiException('The server is unreachable.', code: 'network_unavailable');
+    }
+    if (relay.uploadStatuses.isNotEmpty) {
+      final status = relay.uploadStatuses.removeAt(0);
+      throw VeilApiException('Attachment upload failed: HTTP $status',
+          code: 'attachment_upload_failed', statusCode: status);
     }
     await _wait(relay.uploadGate, cancellationSignal, AttachmentTransfer.upload);
     relay.uploadedBlobs[uploadUrl.split('/').last] = bytes;

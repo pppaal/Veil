@@ -76,11 +76,16 @@ user's contacts as them. The old phone's app says, under the code and in
 red, never to share it, that no one from Veil will ask for it, and to use it
 only with the new phone in your hand. Approve first asks "Is the new phone
 in your hand right now?", with No focused, and only Yes goes on to the
-fingerprint and Move account (`confirmTransferApproval`). A chat's composer
-will not send a draft that holds the code, as copied (`VEIL_TRANSFER::...`)
-or as shown (two UUIDs joined by `::`), and keeps the draft
-(`containsTransferCode`). These are words and a question: a user coached
-through every step still hands the account over (docs/threat-model.md).
+fingerprint and Move account (`confirmTransferApproval`). Neither Yes nor
+Move account takes a tap while its dialog opens and for half a second after
+(`OpeningHold`), so a double tap on the button before it decides nothing. A
+chat's composer will not send a draft that holds the code, as copied
+(`VEIL_TRANSFER::...`), as shown or typed off it (two UUIDs together, with
+`::`, a space, a line break or nothing between), or either UUID of the code
+this phone has open on its own (its two lines sent in two messages), and
+keeps the draft (`containsTransferCode`, `draftHoldsTransferCode`). These
+are words and a question: a user coached through every step still hands the
+account over (docs/threat-model.md).
 
 ## Approval needs the old device's key, not only its token
 

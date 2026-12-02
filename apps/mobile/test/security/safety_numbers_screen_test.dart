@@ -309,6 +309,54 @@ void main() {
     expect(accepted.isVerified, isTrue);
   });
 
+  // A changed number is where whoever took the account asks to be verified
+  // again, and their own code matches the new key: the paste asks with the
+  // careful text and needs the box before it accepts the change.
+  testWidgets('a pasted code that matches a changed number asks carefully before it accepts the change',
+      (tester) async {
+    final fixture = _Fixture();
+    await fixture.setUp(tester);
+    final resolver = fixture.trust.resolver;
+    await tester.runAsync(() async {
+      await resolver.markVerified('user-selene', 'dev-selene', fixture.pinnedKey);
+      await fixture.trust.admit(conv, 'user-selene', 'dev-selene', fixture.servedKey);
+    });
+    expect(fixture.controller.pendingIdentityChangeFor(conv)!.requiresReverification, isTrue);
+    // What the new key's "Copy my code" gives.
+    final theirs = encodeSafetyQrPayload(
+      localUserId: 'user-selene',
+      localIdentityKey: base64UrlNoPadDecode(fixture.servedKey),
+      remoteUserId: 'user-atlas',
+      remoteIdentityKey: base64UrlNoPadDecode(fixture.localKey),
+    );
+    await fixture.pumpScreen(tester, until: find.text('Paste their code'));
+
+    await tester.tap(find.text('Paste their code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), theirs);
+    await tester.tap(find.widgetWithText(TextButton, 'Compare'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'a matching paste accepted the change');
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(en.safetyVerifyCareful), findsOneWidget);
+    final confirm = find.byKey(SafetyVerifyConfirmDialog.confirmKey);
+    expect(tester.widget<TextButton>(confirm).onPressed, isNull, reason: 'the box is not ticked');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(fixture.controller.pendingIdentityChangeFor(conv), isNotNull);
+    final kept = (await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!;
+    expect(kept.identityKey, fixture.pinnedKey);
+
+    await tester.tap(find.byKey(SafetyVerifyConfirmDialog.affirmKey));
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pump();
+    await fixture.settleUntil(tester, () => fixture.controller.pendingIdentityChangeFor(conv) == null);
+    final accepted = (await tester.runAsync(() => resolver.pinFor('user-selene', 'dev-selene')))!;
+    expect(accepted.identityKey, fixture.servedKey);
+    expect(accepted.isVerified, isTrue);
+  });
+
   testWidgets('a change replaced during the comparison is not accepted', (tester) async {
     final fixture = _Fixture();
     await fixture.setUp(tester);

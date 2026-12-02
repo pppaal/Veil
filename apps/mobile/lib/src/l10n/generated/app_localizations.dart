@@ -2734,7 +2734,7 @@ abstract class AppLocalizations {
   /// **'Copy code'**
   String get deviceTransferCopyPayload;
 
-  /// Danger line under the move code on the old phone.
+  /// Danger line under the transfer code on the old phone.
   ///
   /// In en, this message translates to:
   /// **'Never share this code: no one from Veil will ask for it. Use it only with your new phone in your hand.'**
@@ -3340,10 +3340,10 @@ abstract class AppLocalizations {
   /// **'Compare safety numbers'**
   String get chatHowToCheckCompareAction;
 
-  /// Line over the composer when the draft holds the account move code; the draft is kept and not sent.
+  /// Line over the composer when the draft holds the transfer code (either half of the code this phone has open counts); the draft is kept and not sent.
   ///
   /// In en, this message translates to:
-  /// **'This is your account move code. Don\'t send it to anyone.'**
+  /// **'This is your transfer code. Don\'t send it to anyone.'**
   String get chatTransferCodeRefused;
 
   /// Line under a message that says it is from family.

@@ -295,7 +295,8 @@ void main() {
         await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
         await pumpFrames(tester, frames: 2);
         await tester.tap(mark);
-        await pumpFrames(tester, frames: 3);
+        // Past the dialog's opening and the moment its yes waits after it.
+        await pumpFrames(tester, frames: 6);
         // One tap only asks; Mark as verified in the dialog verifies.
         expect(await world.messenger.isUserVerified(priyaId), isFalse);
         final affirm = find.byKey(SafetyVerifyConfirmDialog.affirmKey);

@@ -2003,7 +2003,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatTransferCodeRefused =>
-      'This is your account move code. Don\'t send it to anyone.';
+      'This is your transfer code. Don\'t send it to anyone.';
 
   @override
   String get riskLineFamilyClaim =>

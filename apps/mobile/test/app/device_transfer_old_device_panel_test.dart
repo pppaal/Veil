@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veil_mobile/src/core/theme/veil_theme.dart';
@@ -322,6 +324,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
       expect(find.text(_en.deviceTransferApproveBody('AB12 CD34')), findsOneWidget);
+      await tester.tap(find.text(_en.commonCancel));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    });
+
+    // A dialog takes taps from its first frame, and the next one can open
+    // with its yes where the last one's was: neither yes takes a tap until
+    // its dialog has opened and a moment more.
+    testWidgets('a double tap on Yes, or on the button that asked, moves nothing', (tester) async {
+      final result = await open(tester);
+      var settled = false;
+      unawaited(result.then((_) => settled = true));
+      final yes = tester.getCenter(find.byKey(const ValueKey('transfer-in-hand-yes')));
+      await tester.tapAt(yes);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
+      final move = find.byKey(const ValueKey('transfer-approve-confirm'));
+      expect(tester.widget<TextButton>(move).onPressed, isNull, reason: 'Move account took taps while it opened');
+      await tester.tapAt(yes);
+      await tester.tapAt(tester.getCenter(move));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tapAt(tester.getCenter(move));
+      await tester.pump();
+      expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
+      expect(settled, isFalse, reason: 'taps while the dialog opened decided the move');
+
+      await tester.pumpAndSettle();
       await tester.tap(find.text(_en.commonCancel));
       await tester.pumpAndSettle();
       expect(await result, isFalse);

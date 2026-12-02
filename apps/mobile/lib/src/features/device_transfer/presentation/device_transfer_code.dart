@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../l10n/generated/app_localizations.dart';
 import '../../chat/presentation/message_time.dart';
 import '../data/device_transfer_controller.dart' show transferCodePrefix;
+import '../data/device_transfer_providers.dart';
 
 /// The two parts of a transfer code: the session the old device opened and
 /// the token that claims it.
@@ -26,20 +29,34 @@ String transferCodeForDisplay(String code) => _withoutPrefix(code).replaceFirst(
 
 final _whitespace = RegExp(r'\s');
 
-// Two ids joined by "::", as the old phone shows the code (each a UUID).
-final _shownCode = RegExp(
-  r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}::[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
-  caseSensitive: false,
-);
+const _id = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+// Two ids with at most a few characters between them, once spaces and line
+// breaks are gone: the code as shown (joined by "::"), or as read out or
+// typed off it, where the "::" is often dropped.
+final _twoIds = RegExp('$_id.{0,4}$_id', caseSensitive: false);
 
 /// Whether [text] holds an account move code anywhere in it: the copied
-/// form (with [transferCodePrefix]) or the shown one (`<session>::` and
-/// `<token>`, two UUIDs), with any spaces or line breaks typed in. Nothing
-/// a person writes in a chat has either shape, and no one has a reason to
-/// send the code in one: whoever gets it can take the account.
-bool containsTransferCode(String text) {
-  final compact = text.replaceAll(_whitespace, '');
-  return compact.toUpperCase().contains(transferCodePrefix) || _shownCode.hasMatch(compact);
+/// form (with [transferCodePrefix]), two ids together as the old phone
+/// shows them (joined by "::", or by a space, a line break or nothing as
+/// typed off it), or either id of the code this phone has open now
+/// ([openParts]: its session and token, so the two lines sent in two
+/// messages are caught too). Spaces and line breaks typed in are ignored.
+/// Nothing a person writes in a chat has these shapes, and no one has a
+/// reason to send the code in one: whoever gets it can take the account.
+bool containsTransferCode(String text, {Iterable<String?> openParts = const []}) {
+  final compact = text.replaceAll(_whitespace, '').toLowerCase();
+  if (compact.contains(transferCodePrefix.toLowerCase()) || _twoIds.hasMatch(compact)) return true;
+  // An id is long and random: a short part would match everyday text.
+  return openParts.any((part) => part != null && part.length >= 16 && compact.contains(part.toLowerCase()));
+}
+
+/// [containsTransferCode] with the code this phone has open, if any: the
+/// old phone's transfer state lives in [deviceTransferControllerProvider]
+/// once the move screen has made it, and is not made here.
+bool draftHoldsTransferCode(WidgetRef ref, String text) {
+  final open = ref.exists(deviceTransferControllerProvider) ? ref.read(deviceTransferControllerProvider) : null;
+  return containsTransferCode(text, openParts: [open?.transferSessionId, open?.transferToken]);
 }
 
 /// Reads a transfer code as the old device copies it

@@ -8,6 +8,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../conversations/presentation/peer_names.dart';
 import '../application/relationship.dart';
 import '../data/safety_providers.dart';
+import 'opening_hold.dart';
 
 /// Whether marking [userId] (listed as [handle]) verified in
 /// [conversationId] calls for the careful dialog: they are new or changed,
@@ -38,10 +39,12 @@ Future<bool> confirmMarkVerified(BuildContext context, {required String peer, re
   return confirmed ?? false;
 }
 
-/// The dialog [confirmMarkVerified] opens. Cancel has the focus. When
-/// [careful], it says that a code or number someone sends proves nothing
-/// and Mark as verified stays off until the user ticks that they saw the
-/// phone or called the number they already have.
+/// The dialog [confirmMarkVerified] opens. Cancel has the focus, and Mark
+/// as verified stays off while the dialog opens and a moment after
+/// (OpeningHold): the second tap of a double tap on the button that opened
+/// it can land on it. When [careful], it says that a code or number someone
+/// sends proves nothing and Mark as verified stays off until the user ticks
+/// that they saw the phone or called the number they already have.
 class SafetyVerifyConfirmDialog extends StatefulWidget {
   const SafetyVerifyConfirmDialog({super.key, required this.peer, required this.careful});
 
@@ -61,9 +64,11 @@ class _SafetyVerifyConfirmDialogState extends State<SafetyVerifyConfirmDialog> {
   bool _affirmed = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => OpeningHold(builder: _build);
+
+  Widget _build(BuildContext context, bool armed) {
     final l10n = AppLocalizations.of(context);
-    final ready = !widget.careful || _affirmed;
+    final ready = armed && (!widget.careful || _affirmed);
     return AlertDialog(
       title: Text(l10n.safetyVerifyConfirmTitle(widget.peer)),
       content: SingleChildScrollView(
@@ -77,7 +82,10 @@ class _SafetyVerifyConfirmDialogState extends State<SafetyVerifyConfirmDialog> {
               CheckboxListTile(
                 key: SafetyVerifyConfirmDialog.affirmKey,
                 value: _affirmed,
-                onChanged: (value) => setState(() => _affirmed = value ?? false),
+                // A tap that lands while the dialog opens ticks nothing.
+                onChanged: (value) {
+                  if (armed) setState(() => _affirmed = value ?? false);
+                },
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(l10n.safetyVerifyAffirm),

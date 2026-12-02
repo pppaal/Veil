@@ -5,6 +5,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../chat/presentation/message_time.dart';
 import '../../../shared/presentation/veil_error_text.dart';
 import '../../../shared/presentation/veil_ui.dart';
+import '../../safety/presentation/opening_hold.dart';
 import '../data/device_transfer_controller.dart';
 import 'device_transfer_code.dart';
 import 'device_transfer_labels.dart';
@@ -131,7 +132,10 @@ class TransferOldDevicePanel extends StatelessWidget {
             label: l10n.deviceTransferCopyPayload,
           ),
           const SizedBox(height: VeilSpace.xs),
-          Text(l10n.deviceTransferExpires(formatTransferExpiry(transferExpiresAt!, now, l10n, timeFormat: MessageTimeFormat.of(context))), style: muted),
+          Text(
+              l10n.deviceTransferExpires(
+                  formatTransferExpiry(transferExpiresAt!, now, l10n, timeFormat: MessageTimeFormat.of(context))),
+              style: muted),
           const SizedBox(height: VeilSpace.lg),
           TextField(
             controller: claimIdController,
@@ -163,46 +167,51 @@ class TransferOldDevicePanel extends StatelessWidget {
 /// phone is in the user's hand (No, which has the focus, cancels): a
 /// scammer who got the code asks the user to approve a phone they have
 /// never seen. Then the key fingerprint the new phone shows, and that this
-/// phone is then signed out and the messages stay behind. True when the
-/// user chose to move the account.
+/// phone is then signed out and the messages stay behind. Neither yes takes
+/// a tap while its dialog opens (OpeningHold), so a double tap on the one
+/// before decides nothing. True when the user chose to move the account.
 Future<bool> confirmTransferApproval(BuildContext context, {required String fingerprint}) async {
   final l10n = AppLocalizations.of(context);
   final inHand = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      scrollable: true,
-      title: Text(l10n.deviceTransferInHandTitle),
-      content: Text(l10n.deviceTransferInHandBody),
-      actions: [
-        TextButton(
-          key: const ValueKey('transfer-in-hand-no'),
-          autofocus: true,
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: Text(l10n.deviceTransferInHandNo),
-        ),
-        TextButton(
-          key: const ValueKey('transfer-in-hand-yes'),
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(l10n.deviceTransferInHandYes),
-        ),
-      ],
+    builder: (dialogContext) => OpeningHold(
+      builder: (dialogContext, armed) => AlertDialog(
+        scrollable: true,
+        title: Text(l10n.deviceTransferInHandTitle),
+        content: Text(l10n.deviceTransferInHandBody),
+        actions: [
+          TextButton(
+            key: const ValueKey('transfer-in-hand-no'),
+            autofocus: true,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.deviceTransferInHandNo),
+          ),
+          TextButton(
+            key: const ValueKey('transfer-in-hand-yes'),
+            onPressed: armed ? () => Navigator.of(dialogContext).pop(true) : null,
+            child: Text(l10n.deviceTransferInHandYes),
+          ),
+        ],
+      ),
     ),
   );
   if (inHand != true || !context.mounted) return false;
   final approved = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      scrollable: true,
-      title: Text(l10n.deviceTransferApproveTitle),
-      content: Text(l10n.deviceTransferApproveBody(fingerprint)),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.commonCancel)),
-        TextButton(
-          key: const ValueKey('transfer-approve-confirm'),
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(l10n.deviceTransferApproveAction),
-        ),
-      ],
+    builder: (dialogContext) => OpeningHold(
+      builder: (dialogContext, armed) => AlertDialog(
+        scrollable: true,
+        title: Text(l10n.deviceTransferApproveTitle),
+        content: Text(l10n.deviceTransferApproveBody(fingerprint)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.commonCancel)),
+          TextButton(
+            key: const ValueKey('transfer-approve-confirm'),
+            onPressed: armed ? () => Navigator.of(dialogContext).pop(true) : null,
+            child: Text(l10n.deviceTransferApproveAction),
+          ),
+        ],
+      ),
     ),
   );
   return approved ?? false;

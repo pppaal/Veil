@@ -25,17 +25,18 @@ import 'trust_seed.dart';
 // The layout cases of message requests and trust banners (trust_seed.dart):
 // a stranger's 1:1 request in Chats and open, a group request, a look-alike
 // of Sam's verified handle after Accept and before it (over the request
-// bar), a new account that says it is family with its Verify, each of those
-// two with the keyboard up too, the claim under a "Safety number changed"
-// notice with the keyboard, and the nudge to verify in Sam's busy chat while
-// his number was never compared; and a stranger's request holding a warn
-// line (a money ask) and a strong one (a code ask) under an everyday line
-// that has none. Then what guards verifying and the account move: the
+// bar), a new account that says it is family with its How to check, each
+// of those two with the keyboard up too, the claim under a "Safety number
+// changed" notice with the keyboard, and the nudge to verify in Sam's busy
+// chat while his number was never compared; and a stranger's request
+// holding a warn line (a money ask) and a strong one (a code ask) under an
+// everyday line that has none. Then what guards verifying and the account move: the
 // claim's "How to check" sheet, the careful Mark as verified dialog on the
-// claimant's safety number, the re-verify dialog of a changed number, the
-// line over a composer that refused to send the move code, and the old
-// phone's "Is the new phone in your hand" question. The seeds are English,
-// as every layout seed is.
+// claimant's safety number, the plain one on Sam's, the re-verify dialog of
+// a changed number, the line over a composer that refused to send the move
+// code, and the old phone's "Is the new phone in your hand" question; these
+// are rendered light at 360x640 too. The seeds are English, as every layout
+// seed is.
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -156,6 +157,7 @@ const List<ScreenCase> trustScreenCases = [
   ),
   ScreenCase(
     'chat-claim-how-to-check',
+    lightAtSmall: true,
     screen: ChatRoomScreen,
     file: 'chat_room_screen.dart',
     location: '/chat/$claimConversationId',
@@ -165,14 +167,27 @@ const List<ScreenCase> trustScreenCases = [
   ),
   ScreenCase(
     'safety-numbers-verify-careful',
+    lightAtSmall: true,
     screen: SafetyNumbersScreen,
     file: 'safety_numbers_screen.dart',
     location: '/safety-numbers/$claimConversationId',
     attention: ChatAttention(trust: TrustCase.claim),
     settle: _openCarefulVerify,
   ),
+  // A saved contact gets the plain dialog, whose Mark as verified sits over
+  // the page's at 360x640: it waits while the dialog opens (OpeningHold).
+  ScreenCase(
+    'safety-numbers-verify-plain',
+    lightAtSmall: true,
+    screen: SafetyNumbersScreen,
+    file: 'safety_numbers_screen.dart',
+    location: '/safety-numbers/$chatConversationId',
+    attention: ChatAttention(trust: TrustCase.nudge),
+    settle: _openPlainVerify,
+  ),
   ScreenCase(
     'safety-numbers-reverify-dialog',
+    lightAtSmall: true,
     screen: SafetyNumbersScreen,
     file: 'safety_numbers_screen.dart',
     location: '/safety-numbers/$chatConversationId',
@@ -181,6 +196,7 @@ const List<ScreenCase> trustScreenCases = [
   ),
   ScreenCase(
     'chat-move-code-refused',
+    lightAtSmall: true,
     screen: ChatRoomScreen,
     file: 'chat_room_screen.dart',
     location: '/chat/$chatConversationId',
@@ -190,6 +206,7 @@ const List<ScreenCase> trustScreenCases = [
   ),
   ScreenCase(
     'device-transfer-old-device-in-hand',
+    lightAtSmall: true,
     screen: DeviceTransferScreen,
     file: 'device_transfer_screen.dart',
     location: '/device-transfer',
@@ -312,9 +329,24 @@ Future<void> _openCarefulVerify(WidgetTester tester) async {
   final mark = find.text(_en.safetyNumbersMarkVerified);
   await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
   await tester.tap(mark);
-  await pumpFrames(tester, frames: 4);
+  await pumpFrames(tester, frames: 6);
   expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'Mark as verified did not ask');
   expect(find.text(_en.safetyVerifyCareful), findsOneWidget, reason: 'the dialog is not the careful one');
+}
+
+// Sam is saved and known: no box, and Mark as verified is on once the
+// dialog has opened and its hold is over.
+Future<void> _openPlainVerify(WidgetTester tester) async {
+  await _awaitNumber(tester);
+  final mark = find.text(_en.safetyNumbersMarkVerified);
+  await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
+  await tester.tap(mark);
+  // Past the hold, and the colour the button fades to once it is on.
+  await pumpFrames(tester, frames: 8);
+  expect(find.text(_en.safetyVerifyConfirmBody('Sam Rivera')), findsOneWidget, reason: 'the dialog is not the plain one');
+  expect(find.byKey(SafetyVerifyConfirmDialog.affirmKey), findsNothing);
+  final confirm = tester.widget<TextButton>(find.byKey(SafetyVerifyConfirmDialog.confirmKey));
+  expect(confirm.onPressed, isNotNull, reason: 'Mark as verified is still held');
 }
 
 Future<void> _openReverify(WidgetTester tester) async {
@@ -322,7 +354,7 @@ Future<void> _openReverify(WidgetTester tester) async {
   final reverify = find.text(_en.safetyNumbersReVerify);
   await tester.dragUntilVisible(reverify, find.byType(Scrollable).last, const Offset(0, -200));
   await tester.tap(reverify);
-  await pumpFrames(tester, frames: 4);
+  await pumpFrames(tester, frames: 8);
   expect(find.text(_en.safetyNumbersReverifyDialogTitle), findsOneWidget, reason: 'the re-verify dialog did not open');
 }
 
@@ -343,6 +375,6 @@ Future<void> _openInHand(WidgetTester tester) async {
   await pumpFrames(tester, frames: 4);
   expect(find.text(_en.deviceTransferOldNeverShare), findsOneWidget, reason: 'the code has no line about sharing it');
   unawaited(confirmTransferApproval(tester.element(find.byType(DeviceTransferScreen)), fingerprint: ''));
-  await pumpFrames(tester, frames: 4);
+  await pumpFrames(tester, frames: 8);
   expect(find.text(_en.deviceTransferInHandTitle), findsOneWidget, reason: 'Approve did not ask about the phone');
 }

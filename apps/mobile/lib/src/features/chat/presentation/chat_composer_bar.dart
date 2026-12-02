@@ -121,7 +121,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
     final text = _messageController.text;
     final hasDraft = text.trim().isNotEmpty;
     if (hasDraft != _hasDraft) setState(() => _hasDraft = hasDraft);
-    if (_heldMoveCode && !containsTransferCode(text)) setState(() => _heldMoveCode = false);
+    if (_heldMoveCode && !draftHoldsTransferCode(ref, text)) setState(() => _heldMoveCode = false);
     final id = widget.conversationId;
     _container.read(composerDraftsProvider.notifier).update((drafts) => {
           for (final MapEntry(:key, :value) in drafts.entries)
@@ -140,7 +140,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
     }
     // Whoever gets the move code can take the account, and no one has a
     // reason to ask for it in a chat: it is not sent, and the draft stays.
-    if (containsTransferCode(body)) {
+    if (draftHoldsTransferCode(ref, body)) {
       VeilHaptics.medium();
       setState(() => _heldMoveCode = true);
       return;

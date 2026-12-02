@@ -260,7 +260,9 @@ Saving a nickname or waiting ends neither warning; verifying the account
 does. A group with more members gets no trust banner.
 
 **Verifying is never one tap.** "Mark as verified", and a pasted code that
-matches, first open a dialog with Cancel focused. For an account that is new
+matches, first open a dialog with Cancel focused, whose Mark as verified
+stays off while it opens and for half a second after, so a double tap
+verifies no one. For an account that is new
 or changed, in a message request, or in a chat under a claim or look-alike
 banner, it says that a code or number someone sends can't prove who they
 are, and Mark as verified stays off until the user ticks that they saw the
@@ -454,8 +456,9 @@ is shown with a copy button and, on the old phone, one danger line: never
 share it, no one from Veil will ask for it, use it only with the new phone
 in your hand. Approve first asks "Is the new phone in your hand right
 now?" (No, focused, cancels), then shows the new phone's key fingerprint. A
-chat's composer will not send a draft that holds the move code, in the
-copied or the shown form; it keeps the draft and says why. What approving
+chat's composer will not send a draft that holds the transfer code, copied,
+shown or typed off it, or either half of the code this phone has open; it
+keeps the draft and says why. What approving
 or finishing leads to is said above the button that does it. What an action came to is one line
 under the button of the step that was acted on, and scrolls itself into
 view. A session or claim that ran out puts the first

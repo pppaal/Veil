@@ -7,6 +7,7 @@ import 'package:veil_mobile/src/features/chat/presentation/chat_room_screen.dart
 import 'package:veil_mobile/src/features/chat/presentation/message_attachment_views.dart';
 import 'package:veil_mobile/src/features/chat/presentation/send_button.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_list_screen.dart';
+import 'package:veil_mobile/src/features/device_transfer/data/device_transfer_providers.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
 import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
 import 'package:veil_mobile/src/shared/presentation/veil_ui.dart';
@@ -167,8 +168,6 @@ void main() {
     });
   });
 
-  // Nothing about encryption stands before the draft: the composer has no
-  // padlock (design system 7.7).
   // RX3: someone posing as support or family asks for the move code in a
   // chat; whoever gets it takes the account, for good.
   testWidgets('a draft holding the account move code is not sent, and stays', (tester) async {
@@ -200,6 +199,30 @@ void main() {
     });
   });
 
+  // Read out or typed off the old phone, the code often loses its "::", and
+  // the scammer can ask for its two lines in two messages: either id of the
+  // code this phone has open is refused on its own.
+  testWidgets('the open move code is refused without its "::", and one line at a time', (tester) async {
+    await withPhoneApp(tester, identities, location: _chat, transferStarted: true, body: (world) async {
+      final transfer = world.container.read(deviceTransferControllerProvider);
+      final session = transfer.transferSessionId!;
+      final token = transfer.transferToken!;
+      final field = find.descendant(of: find.byType(ChatComposerBar), matching: find.byType(TextField));
+      final refused = find.byKey(const ValueKey('composer-move-code-refused'));
+      final before = world.messenger.messagesFor(chatConversationId).length;
+      for (final draft in ['$session $token', '$session\n$token', 'first: $session', token.toUpperCase()]) {
+        await tester.enterText(field, draft);
+        await pumpFrames(tester, frames: 2);
+        await tester.tap(find.byType(SendButton));
+        await pumpFrames(tester, frames: 4);
+        expect(refused, findsOneWidget, reason: 'the code was sent: $draft');
+        expect(world.messenger.messagesFor(chatConversationId), hasLength(before), reason: 'nothing was sent');
+      }
+    });
+  });
+
+  // Nothing about encryption stands before the draft: the composer has no
+  // padlock (design system 7.7).
   testWidgets('the composer has no padlock', (tester) async {
     await withPhoneApp(tester, identities, location: _chat, body: (world) async {
       expect(

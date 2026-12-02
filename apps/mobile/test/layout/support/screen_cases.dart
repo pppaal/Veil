@@ -69,6 +69,7 @@ class ScreenCase {
     this.sizes = phoneSizes,
     this.chatInPane = false,
     this.modalOverChat = false,
+    this.lightAtSmall = false,
     this.primaryExtent,
     this.minPrimaryShare,
     this.minPrimaryExtent,
@@ -138,6 +139,11 @@ class ScreenCase {
   /// The case opens a sheet or dialog over the chat, whose warnings' actions
   /// are then under its scrim, out of reach by design.
   final bool modalOverChat;
+
+  /// Also rendered in the light theme at 360x640: a dialog, sheet or line
+  /// that guards a decision, whose words must fit the smallest phone in
+  /// both themes.
+  final bool lightAtSmall;
 
   /// Height in logical pixels the screen's primary content has on screen:
   /// the messages of a chat, the rows of the conversation list. Measured

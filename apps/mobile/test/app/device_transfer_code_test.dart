@@ -68,6 +68,10 @@ void main() {
         'code: $session ::\n$token',
         '${session.toUpperCase()}::${token.toUpperCase()}',
         '8b6f0c1e-2d3a-4f5b- 9c7d-1e2f3a4b5c6d::c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84',
+        // Read out or typed off it, the "::" is often dropped.
+        '$session $token',
+        '$session\n$token',
+        'the code is $session and $token',
       ]) {
         expect(containsTransferCode(text), isTrue, reason: text);
       }
@@ -82,10 +86,26 @@ void main() {
         _claimId,
         'C++::std::string',
         'ratio 10::20',
-        '$session $token',
+        '$session, then a long while later, $token',
       ]) {
         expect(containsTransferCode(text), isFalse, reason: text);
       }
+    });
+
+    // The two lines sent in two messages: either id of the code this phone
+    // has open is a code on its own.
+    test('either id of the open code is one on its own', () {
+      for (final text in [
+        'session $session',
+        'it says ${token.toUpperCase()}',
+        '${session.substring(0, 18)} ${session.substring(18)}'
+      ]) {
+        expect(containsTransferCode(text, openParts: [session, token]), isTrue, reason: text);
+        expect(containsTransferCode(text), isFalse, reason: '$text with no code open');
+      }
+      // No code open, or one too short to be an id, matches nothing.
+      expect(containsTransferCode('see you at 6', openParts: [null, null]), isFalse);
+      expect(containsTransferCode('see you at 6', openParts: ['6', 'you']), isFalse);
     });
   });
 

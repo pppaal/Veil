@@ -1467,11 +1467,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get safetyNumbersReverifyDialogTitle => 'Verify the new number?';
 
   @override
-  String safetyNumbersReverifyDialogBody(String peer) {
-    return 'Do this only after comparing it with $peer in person or on a call.';
-  }
-
-  @override
   String safetyNumbersReverifyAffirm(String peer) {
     return 'It matches $peer\'s phone';
   }
@@ -1492,6 +1487,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get safetyNumbersReviewChange => 'Review';
+
+  @override
+  String safetyVerifyConfirmTitle(String name) {
+    return 'Mark $name as verified?';
+  }
+
+  @override
+  String safetyVerifyConfirmBody(String name) {
+    return 'Do this only after comparing the numbers with $name in person or on a call.';
+  }
+
+  @override
+  String get safetyVerifyCareful =>
+      'A code or number someone sends you can\'t prove who they are. Verify only with their phone in front of you, or on a call to the number you already have.';
+
+  @override
+  String get safetyVerifyAffirm =>
+      'I saw their phone or called the number I already have';
 
   @override
   String get profileTitle => 'Profile';
@@ -1610,6 +1623,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceTransferCopyPayload => 'Copy code';
+
+  @override
+  String get deviceTransferOldNeverShare =>
+      'Never share this code: no one from Veil will ask for it. Use it only with your new phone in your hand.';
+
+  @override
+  String get deviceTransferInHandTitle =>
+      'Is the new phone in your hand right now?';
+
+  @override
+  String get deviceTransferInHandBody =>
+      'Don\'t approve a phone you can\'t see.';
+
+  @override
+  String get deviceTransferInHandNo => 'No';
+
+  @override
+  String get deviceTransferInHandYes => 'Yes';
 
   @override
   String get deviceTransferStatusNeedsApi =>
@@ -1948,6 +1979,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatVerifyAction => 'Verify';
+
+  @override
+  String get chatHowToCheckAction => 'How to check';
+
+  @override
+  String get chatHowToCheckTitle => 'How to check it\'s them';
+
+  @override
+  String get chatHowToCheckCall =>
+      '1. Call them on the number you already have, not one from this chat.';
+
+  @override
+  String get chatHowToCheckMessage =>
+      '2. Or message them in a chat you know is theirs.';
+
+  @override
+  String get chatHowToCheckCompare =>
+      '3. Then compare safety numbers while you talk.';
+
+  @override
+  String get chatHowToCheckCompareAction => 'Compare safety numbers';
+
+  @override
+  String get chatTransferCodeRefused =>
+      'This is your transfer code. Don\'t send it to anyone.';
 
   @override
   String get riskLineFamilyClaim =>

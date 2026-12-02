@@ -25,7 +25,8 @@ import 'support/screen_cases.dart';
 //   case names) is not on the first screenful.
 //
 // Each case is rendered once more in the light theme (390x844, every
-// screenful), held to layout errors and tap targets. Nothing reads colours:
+// screenful; the dialogs, sheets and lines that guard a decision at 360x640
+// too), held to layout errors and tap targets. Nothing reads colours:
 // that a light render passes does not say its text can be read, so look at
 // the PNGs. The wide cases open the two-pane shell and a tablet, held to
 // layout errors, the messages' share, the warning actions and tap targets.
@@ -102,7 +103,9 @@ void main() {
           expect(_locales, contains(locale), reason: key);
           if (known.light) {
             expect(screenCases, contains(screenCase), reason: '$key: only the phone cases have a light render');
-            expect((size, locale), (_lightSize, _lightLocale), reason: '$key: the light render is one size and language');
+            expect(locale, _lightLocale, reason: '$key: the light render is in one language');
+            expect([_lightSize, if (screenCase!.lightAtSmall) phoneSmall], contains(size),
+                reason: '$key: the case has no light render at that size');
           } else {
             expect(screenCase!.sizes, contains(size), reason: '$key: the case is not rendered at that size');
           }
@@ -262,20 +265,23 @@ void main() {
   // changes: a control or a border that takes a different size.
   group('light theme', () {
     for (final screenCase in screenCases) {
-      testWidgets(screenCase.id, (tester) async {
-        final findings = await _render(tester, screenCase, _lightSize, _lightLocale, identities, light: true);
-        final known = knownPhoneLayoutFailure(screenCase.id, _lightSize, _lightLocale, light: true);
-        report.record(
-          caseId: screenCase.id,
-          screen: screenCase.file,
-          size: _lightSize,
-          locale: _lightLocale,
-          findings: findings,
-          knownFailure: known != null,
-          light: true,
-        );
-        _expectAsListed(findings, known, '${screenCase.id} in the light theme');
-      });
+      for (final size in [_lightSize, if (screenCase.lightAtSmall) phoneSmall]) {
+        final name = size == _lightSize ? screenCase.id : '${screenCase.id} @ $size';
+        testWidgets(name, (tester) async {
+          final findings = await _render(tester, screenCase, size, _lightLocale, identities, light: true);
+          final known = knownPhoneLayoutFailure(screenCase.id, size, _lightLocale, light: true);
+          report.record(
+            caseId: screenCase.id,
+            screen: screenCase.file,
+            size: size,
+            locale: _lightLocale,
+            findings: findings,
+            knownFailure: known != null,
+            light: true,
+          );
+          _expectAsListed(findings, known, '$name in the light theme');
+        });
+      }
     }
   });
 }

@@ -95,6 +95,34 @@ privacy policy needed no change. The code is in
   taken out, so invisible padding in front of a scam cannot hide it. A
   banner warns, until the account is verified, when a handle looks like a
   saved or verified contact's or when a new account says it is family.
+- **Verifying.** Everything above eases for a verified account: its
+  banners end, its scam lines drop to the mildest, its request is accepted
+  and its ordinary links open at once. So verifying is never one tap. "Mark as verified", and a pasted
+  safety code that matches, open a dialog first, with Cancel focused. For a
+  new or changed account, a message request, or a chat under a family-claim
+  or look-alike banner, it says that a code or number someone sends can't
+  prove who they are, and to verify only with their phone in front of you
+  or on a call to the number you already have; Mark as verified stays off
+  until the user ticks that they did. In either dialog, and in the
+  re-verify one, the yes stays off while it opens and for half a second
+  after, so the second tap of a double tap on the button that opened it,
+  which can land where the yes now is, decides nothing. A matching pasted
+  code only shows that both phones hold the same keys: the scammer's own
+  code matches too.
+  The family-claim banner's action is "How to check" (call the number you
+  already have, message them in a chat you know is theirs, then compare
+  safety numbers), not a button that reads like the app checking for them.
+- **The account move code.** Whoever gets the old phone's move code and
+  has the user approve their phone takes the account for good: there is no
+  recovery. The code screen says, in red, never to share it, that no one
+  from Veil will ask for it, and to use it only with the new phone in your
+  hand. Approve asks "Is the new phone in your hand right now?" before it
+  shows the fingerprint (No, focused, cancels), and neither its Yes nor
+  Move account takes a tap while its dialog opens. A chat's composer
+  refuses to send a draft that holds the code, in the copied
+  (`VEIL_TRANSFER::`) or the shown form (two ids, with or without the `::`
+  between), or either id of the code this phone has open, and keeps the
+  draft.
 - **Links and app files.** A tap opens a link at once only for the user's
   own message or a verified contact's, in an accepted chat, and only when
   the link looks ordinary; otherwise a sheet asks first, and app-file,
@@ -135,6 +163,16 @@ Limits that stay in this version:
 - the lock-screen notification for a request says only "Message request",
   but the Android beta has no push notifications, so this applies only
   where the app raises notifications
+- a user talked into verifying a scammer can still do it: the dialog warns
+  and asks for a tick, but nothing on a phone can tell a real call or a
+  meeting from a coached one. Once verified, the account's banners end and
+  its lines, past messages' included, drop to the mildest, until its safety
+  number changes
+- the move code guards are words and a question: a user coached through
+  every step (reading the code aloud, typing the taker's code, answering
+  Yes) still hands over the account; and the composer checks only Veil's
+  own chats, not a code typed or read out elsewhere; and one id of the code
+  on its own is caught only while this phone holds that code open
 - if the phone cannot read its trust record after three retries, requests,
   risk lines and the family-claim banner are off until the next sign-in;
   look-alike checks against verified contacts and the link sheets still work

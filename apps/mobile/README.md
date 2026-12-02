@@ -255,13 +255,25 @@ banner shows, after the safety number notices:
 - family claim: a new account the user did not start the chat with (or a
   changed one) has a family-word handle, or one of its last 50 texts says it
   is family or on a new phone. It says to call the number you already have,
-  with Verify (the safety number page) when no other notice is up.
+  with "How to check" when no other notice is up: a sheet that says to call
+  the number you already have or message them in a chat you know is theirs,
+  then compare safety numbers (its button opens the safety number page).
 - verify nudge: in a 1:1 with a saved contact who is not verified, once the
   loaded history holds at least 20 messages, 5 of them yours, "Check
   {name}'s safety number" with Verify, on at most three chat openings.
 
 Saving a nickname or waiting ends neither warning; verifying the account
 does. A group with more members gets no trust banner.
+
+**Verifying is never one tap.** "Mark as verified", and a pasted code that
+matches, first open a dialog with Cancel focused, whose Mark as verified
+stays off while it opens and for half a second after, so a double tap
+verifies no one. For an account that is new
+or changed, in a message request, or in a chat under a claim or look-alike
+banner, it says that a code or number someone sends can't prove who they
+are, and Mark as verified stays off until the user ticks that they saw the
+phone or called the number they already have. A matching code only shows
+both phones hold the same keys: a scammer's own code matches too.
 
 **Links and app files.** Links in a text are underlined and can be tapped
 (while a search runs, its hits win and links are plain). A tap opens a link
@@ -446,8 +458,14 @@ footer and in the confirm dialogs that destroy something. The privacy notice
 and Before you start keep their button in a bar under the text that
 scrolls. Move to a new phone is three numbered steps per phone, of which
 only the step in hand shows its controls; a code to carry to the other phone
-is shown with a copy button, and what approving or finishing leads to is
-said above the button that does it. What an action came to is one line
+is shown with a copy button and, on the old phone, one danger line: never
+share it, no one from Veil will ask for it, use it only with the new phone
+in your hand. Approve first asks "Is the new phone in your hand right
+now?" (No, focused, cancels), then shows the new phone's key fingerprint. A
+chat's composer will not send a draft that holds the transfer code, copied,
+shown or typed off it, or either half of the code this phone has open; it
+keeps the draft and says why. What approving
+or finishing leads to is said above the button that does it. What an action came to is one line
 under the button of the step that was acted on, and scrolls itself into
 view. A session or claim that ran out puts the first
 step back in hand on its side: the claim's window is the session's, so the

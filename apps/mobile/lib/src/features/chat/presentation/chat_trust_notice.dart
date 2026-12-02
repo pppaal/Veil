@@ -51,7 +51,8 @@ class ChatTrustNotice {
   /// The look-alike's own handle, without its "@".
   final String? handle;
 
-  /// Whether the banner carries Verify, which opens the safety number page.
+  /// Whether the banner carries its action: the claim's "How to check"
+  /// (a sheet that ends in the safety number page), the nudge's Verify.
   final bool withAction;
 
   /// A warning, under which the request bar's Accept is a plain button.
@@ -141,7 +142,7 @@ mixin ChatTrustNotices<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   // Whether this opening of the chat already counted the nudge for its peer.
   bool _nudgeCounted = false;
-  // The member the last banner was about, for its Verify.
+  // The member the last banner was about, for its action.
   ({String userId, String handle})? _bannerPeer;
 
   /// Forgets what this opening decided; called when the chat changes.
@@ -201,8 +202,9 @@ mixin ChatTrustNotices<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     return notice;
   }
 
-  /// Opens the safety number page for [chat]'s peer from a banner's
-  /// Verify, then [then]; a nudge verified there never shows again.
+  /// Opens the safety number page for [chat]'s peer from the nudge's
+  /// Verify or the claim sheet's Compare safety numbers, then [then]; a
+  /// nudge verified there never shows again.
   Future<void> verifyFromTrustNotice(ConversationPreview? chat, {required Future<void> Function() then}) async {
     final localUserId = ref.read(messengerControllerProvider).localUserId;
     final peer = chat == null ? null : trustPeerOf(chat, localUserId: localUserId) ?? _bannerPeer;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/app_state.dart';
+import '../../../core/theme/veil_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/presentation/veil_ui.dart';
 import '../../attachments/data/attach_flow.dart';
@@ -15,6 +16,7 @@ import '../../attachments/presentation/attach_sheet.dart';
 import '../../attachments/presentation/composer_drafts.dart';
 import '../../attachments/presentation/photo_send_screen.dart';
 import '../../conversations/presentation/peer_names.dart';
+import '../../device_transfer/presentation/device_transfer_code.dart';
 import 'chat_room_labels.dart';
 import 'send_button.dart';
 
@@ -24,6 +26,9 @@ import 'send_button.dart';
 /// held account keeps the draft for after the review, and such a chat
 /// offers no plus. What is sent disappears after [messageTtl], which the
 /// chat's bar shows.
+///
+/// A draft that holds the account move code is never sent: a line over
+/// the field says what it is, and the draft stays for the user to change.
 ///
 /// The draft outlives the composer (composerDraftsProvider): a lock takes
 /// the chat's screen down and an unlock builds it again. A photo or a file
@@ -65,6 +70,9 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
   // up, so a second one never opens over it.
   bool _attaching = false;
 
+  // Whether a send was refused for the move code the draft still holds.
+  bool _heldMoveCode = false;
+
   @override
   void initState() {
     super.initState();
@@ -85,6 +93,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
       ..text = _container.read(composerDraftsProvider)[widget.conversationId] ?? ''
       ..addListener(_handleComposerChanged);
     _hasDraft = _messageController.text.trim().isNotEmpty;
+    _heldMoveCode = false;
     _bindFlow();
   }
 
@@ -112,6 +121,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
     final text = _messageController.text;
     final hasDraft = text.trim().isNotEmpty;
     if (hasDraft != _hasDraft) setState(() => _hasDraft = hasDraft);
+    if (_heldMoveCode && !draftHoldsTransferCode(ref, text)) setState(() => _heldMoveCode = false);
     final id = widget.conversationId;
     _container.read(composerDraftsProvider.notifier).update((drafts) => {
           for (final MapEntry(:key, :value) in drafts.entries)
@@ -126,6 +136,13 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
   Future<void> _sendMessage() async {
     final body = _messageController.text.trim();
     if (body.isEmpty) {
+      return;
+    }
+    // Whoever gets the move code can take the account, and no one has a
+    // reason to ask for it in a chat: it is not sent, and the draft stays.
+    if (draftHoldsTransferCode(ref, body)) {
+      VeilHaptics.medium();
+      setState(() => _heldMoveCode = true);
       return;
     }
 
@@ -258,7 +275,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
     // settled, so it offers nothing to attach.
     final held = ref.watch(messengerControllerProvider
         .select((messenger) => messenger.pendingIdentityChangeFor(id) != null || messenger.peerAccountHoldFor(id) != null));
-    return VeilComposer(
+    final composer = VeilComposer(
       controller: _messageController,
       focusNode: widget.focusNode,
       enabled: !widget.busy,
@@ -281,6 +298,25 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
         onPressed: widget.busy || !_hasDraft ? null : _sendMessage,
         semanticLabel: l10n.chatSendAction,
       ),
+    );
+    if (!_heldMoveCode) return composer;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(VeilSpace.md, VeilSpace.xs, VeilSpace.md, 0),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.chatTransferCodeRefused,
+              key: const ValueKey('composer-move-code-refused'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: veilToneColor(palette, VeilTone.danger)),
+            ),
+          ),
+        ),
+        composer,
+      ],
     );
   }
 }

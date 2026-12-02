@@ -9,6 +9,8 @@ import 'package:veil_mobile/src/features/contacts/data/contact_names.dart';
 import 'package:veil_mobile/src/features/safety/application/relationship.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_list_screen.dart';
 import 'package:veil_mobile/src/features/conversations/presentation/conversation_row.dart';
+import 'package:veil_mobile/src/features/safety/presentation/how_to_check_sheet.dart';
+import 'package:veil_mobile/src/features/safety/presentation/verify_confirm.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
 import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
 
@@ -42,6 +44,16 @@ void main() {
   Future<void> open(WidgetTester tester, String conversationId) async {
     GoRouter.of(tester.element(find.byType(Navigator).first)).go('/chat/$conversationId');
     await pumpFrames(tester, frames: 8);
+  }
+
+  // Waits, in real time, for [finder]: the safety number is derived on a
+  // background isolate.
+  Future<void> awaitFinder(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 250 && finder.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await pumpFrames(tester, frames: 2);
   }
 
   // Marks [handle]'s device verified, as the safety number page does.
@@ -84,7 +96,10 @@ void main() {
     );
   });
 
-  testWidgets('a new account that says it\'s family shows the claim banner, and Verify opens the safety number page',
+  // M1: "Verify" on the red banner read as "have the app check it", and the
+  // page behind it verified the scammer with one tap. The banner now says
+  // how to check, and the page asks, plainly, before it verifies anyone.
+  testWidgets('a new account that says it\'s family shows the claim banner; How to check never verifies at one tap',
       (tester) async {
     await withPhoneApp(
       tester,
@@ -96,13 +111,39 @@ void main() {
         expect(claimTitle(), findsOneWidget, reason: '"Hi mum, this is my new number" from a new account');
         expect(find.text(en.chatClaimBody), findsOneWidget);
         expect(world.contactTrust.claimHolds(claimConversationId), isTrue, reason: 'the banner is recorded');
-        final verify = inBanners(find.widgetWithText(TextButton, en.chatVerifyAction));
-        expect(verify, findsOneWidget);
+        expect(inBanners(find.widgetWithText(TextButton, en.chatVerifyAction)), findsNothing);
+        final howTo = inBanners(find.widgetWithText(TextButton, en.chatHowToCheckAction));
+        expect(howTo, findsOneWidget);
 
-        await tester.tap(verify);
+        // The sheet: a call first, a chat known to be theirs, then numbers.
+        await tester.tap(howTo);
         await pumpFrames(tester, frames: 8);
+        expect(find.byType(HowToCheckSheet), findsOneWidget);
+        expect(find.byType(SafetyNumbersScreen), findsNothing, reason: 'the banner went straight to the page');
+        for (final line in [en.chatHowToCheckCall, en.chatHowToCheckMessage, en.chatHowToCheckCompare]) {
+          expect(find.text(line), findsOneWidget);
+        }
+        await tester.tap(find.byKey(HowToCheckSheet.compareKey));
+        await pumpFrames(tester, frames: 8);
+        expect(find.byType(HowToCheckSheet), findsNothing);
         expect(find.byType(SafetyNumbersScreen), findsOneWidget);
         expect(tester.widget<SafetyNumbersScreen>(find.byType(SafetyNumbersScreen)).conversationId, claimConversationId);
+
+        // Mark as verified asks, says a sent code proves nothing, and needs
+        // the box ticked; Cancel leaves the claim and its banner standing.
+        final mark = find.text(en.safetyNumbersMarkVerified);
+        await awaitFinder(tester, mark);
+        await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
+        await tester.tap(mark);
+        await pumpFrames(tester, frames: 4);
+        expect(find.byType(SafetyVerifyConfirmDialog), findsOneWidget, reason: 'one tap verified the claimant');
+        expect(find.text(en.safetyVerifyCareful), findsOneWidget);
+        expect(tester.widget<TextButton>(find.byKey(SafetyVerifyConfirmDialog.confirmKey)).onPressed, isNull);
+        await tester.tap(find.text(en.safetyNumbersCancel));
+        await pumpFrames(tester, frames: 4);
+        final claimant = world.relay.partiesByHandle[claimHandle]!;
+        expect(await world.messenger.isUserVerified(claimant.userId), isFalse);
+        expect(world.contactTrust.claimHolds(claimConversationId), isTrue);
       },
     );
   });
@@ -196,7 +237,7 @@ void main() {
         expect(lookalikeTitle(), findsOneWidget, reason: 'the one other member reads as Sam');
         await open(tester, 'conv-pair-claim');
         expect(claimTitle(), findsOneWidget, reason: 'the one other member says they are family');
-        expect(inBanners(find.widgetWithText(TextButton, en.chatVerifyAction)), findsOneWidget);
+        expect(inBanners(find.widgetWithText(TextButton, en.chatHowToCheckAction)), findsOneWidget);
         await open(tester, 'conv-three');
         expect(find.byType(ChatRoomScreen), findsOneWidget);
         expect(find.text(claimLines.first), findsOneWidget);

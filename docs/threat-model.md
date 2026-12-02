@@ -93,8 +93,8 @@ privacy policy needed no change. The code is in
   banner warns, until the account is verified, when a handle looks like a
   saved or verified contact's or when a new account says it is family.
 - **Verifying.** Everything above eases for a verified account: its
-  warnings stop, its request is accepted and its ordinary links open at
-  once. So verifying is never one tap. "Mark as verified", and a pasted
+  banners end, its scam lines drop to the mildest, its request is accepted
+  and its ordinary links open at once. So verifying is never one tap. "Mark as verified", and a pasted
   safety code that matches, open a dialog first, with Cancel focused. For a
   new or changed account, a message request, or a chat under a family-claim
   or look-alike banner, it says that a code or number someone sends can't
@@ -155,8 +155,9 @@ Limits that stay in this version:
   where the app raises notifications
 - a user talked into verifying a scammer can still do it: the dialog warns
   and asks for a tick, but nothing on a phone can tell a real call or a
-  meeting from a coached one. Once verified, the account's warnings stop,
-  past messages' lines included, until its safety number changes
+  meeting from a coached one. Once verified, the account's banners end and
+  its lines, past messages' included, drop to the mildest, until its safety
+  number changes
 - the move code guards are words and a question: a user coached through
   every step (reading the code aloud, typing the taker's code, answering
   Yes) still hands over the account; and the composer checks only Veil's

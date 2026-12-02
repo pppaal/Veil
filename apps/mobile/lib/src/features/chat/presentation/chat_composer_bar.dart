@@ -93,6 +93,7 @@ class _ChatComposerBarState extends ConsumerState<ChatComposerBar> {
       ..text = _container.read(composerDraftsProvider)[widget.conversationId] ?? ''
       ..addListener(_handleComposerChanged);
     _hasDraft = _messageController.text.trim().isNotEmpty;
+    _heldMoveCode = false;
     _bindFlow();
   }
 

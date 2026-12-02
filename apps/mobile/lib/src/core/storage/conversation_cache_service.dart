@@ -700,16 +700,21 @@ abstract interface class IncrementalConversationCache {
 
 class DriftConversationCacheService
     implements ConversationCacheService, MessageContentStore, IncrementalConversationCache, UnqueuedOutboundContents {
+  /// [databaseKey] reads the key the database file must be encrypted
+  /// under, for an encrypted file (see clearAll).
   DriftConversationCacheService(
     this._db, {
     required CryptoEnvelopeCodec envelopeCodec,
     LocalDataCipher? cipher,
+    Future<String> Function()? databaseKey,
   })  : _cipher = cipher,
-        _envelopeCodec = envelopeCodec;
+        _envelopeCodec = envelopeCodec,
+        _databaseKey = databaseKey;
 
   final AppDatabase _db;
   final LocalDataCipher? _cipher;
   final CryptoEnvelopeCodec _envelopeCodec;
+  final Future<String> Function()? _databaseKey;
   // Writers that run alongside a wipe reach this cache through CacheHandle,
   // which orders the wipe after the writes already under way.
   int _wipes = 0;
@@ -1448,6 +1453,27 @@ class DriftConversationCacheService
     });
     await _db.customStatement('VACUUM');
     await _truncateWriteAheadLog();
+    await _rekeyToCurrentKey();
+  }
+
+  // A wipe deleted the key this file was encrypted under, and the keystore
+  // holds a new one by now: the emptied file is re-encrypted under it at
+  // once, so the next start opens it and keeps what the next session writes
+  // (S1). SQLite3MultipleCiphers rekeys only outside WAL mode. Should this
+  // fail, the wipe still completes: the next start finds a file its key
+  // cannot read and replaces it (createAppDatabase).
+  Future<void> _rekeyToCurrentKey() async {
+    final databaseKey = _databaseKey;
+    if (databaseKey == null) return;
+    try {
+      final key = await databaseKey();
+      await _db.customStatement('PRAGMA journal_mode = DELETE');
+      try {
+        await _db.customStatement("PRAGMA rekey = '${key.replaceAll("'", "''")}'");
+      } finally {
+        await _db.customStatement('PRAGMA journal_mode = WAL');
+      }
+    } catch (_) {}
   }
 
   @override

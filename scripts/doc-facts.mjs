@@ -244,6 +244,33 @@ export const STALE_STATEMENTS = [
       /\b(?:scam|phishing|fraud|look-?alike|impersonat|warn)\w*\b.*\b(?:artificial intelligence|machine learning|smart detection)\b|\b(?:artificial intelligence|machine learning|smart detection)\b.*\b(?:scam|phishing|fraud|look-?alike|impersonat|warn)/i,
     ],
   },
+  {
+    // docs/message-flow.md once put every 5xx under the phone's five-attempt
+    // limit, so five 503s from a gateway in a row would fail a message. A
+    // gateway's answer for a relay that is down (Caddy's 502 during a
+    // restart, Cloudflare's 520-524 and 530 while the home server sleeps)
+    // is retried like no answer at all, outside the limit. A sentence that
+    // puts a 5xx or a retryable error under the limit has to name that
+    // exception.
+    id: 'gateway-statuses-spend-attempts',
+    fact:
+      "the phone retries a gateway's 502, 503, 504, 520-524 or 530 without spending " +
+      'its five-attempt limit, except on a blob upload',
+    code: [
+      {
+        file: 'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart',
+        pattern: /\bconst _gatewayStatuses = \{502, 503, 504, 520, 521, 522, 523, 524, 530\};/,
+      },
+      {
+        file: 'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart',
+        pattern:
+          /\bif \(error is VeilApiException && _relayOutOfReach\(error\)\) \{\s*return true;/,
+      },
+    ],
+    statements: [
+      /^(?![^]*\bgateway)(?=[^]*\b(?:5|five)[- ]attempts?\b)[^]*\b(?:5xx|retryable error)\b/i,
+    ],
+  },
 ];
 
 // --- no-stale-counts

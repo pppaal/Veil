@@ -36,6 +36,9 @@ class _RelayApi extends VeilApiClient {
   final Set<String> stalled = {};
   // While set, every send fails as an unreachable network makes it.
   bool offline = false;
+  // While set, every send is answered with this status, as a gateway in
+  // front of a relay that is down answers it.
+  int? gatewayStatus;
   Completer<void>? gate;
   int _order = 0;
 
@@ -44,6 +47,7 @@ class _RelayApi extends VeilApiClient {
     final clientMessageId = body['clientMessageId'] as String;
     sent.add(clientMessageId);
     if (offline) throw VeilApiException('The server is unreachable.', code: 'network_unavailable');
+    if (gatewayStatus case final status?) throw VeilApiException('Request failed: HTTP $status', statusCode: status);
     if (stalled.remove(clientMessageId)) return super.sendMessage(accessToken, body);
     await gate?.future;
     final failure = failures.remove(clientMessageId);
@@ -237,6 +241,30 @@ void main() {
     await services.outbox.drain(ignoreRetrySchedule: true);
     expect(services.outbox.hasPendingWork, isFalse);
     expect(services.store.messagesOf('conv-1').single.id, 'srv-c-offline');
+  });
+
+  test('a send behind a run of gateway answers (530, 502) stays queued and goes out once the relay answers again',
+      () async {
+    // The home server sleeps behind a Cloudflare tunnel: the edge answers
+    // 530, then 502 while the relay boots.
+    services.outbox.restore([_pending('c-asleep', second: 1)]);
+    api.gatewayStatus = 530;
+    for (var attempt = 0; attempt < maxAutomaticRetryAttempts + 2; attempt++) {
+      await services.outbox.drain(ignoreRetrySchedule: true);
+    }
+    api.gatewayStatus = 502;
+    await services.outbox.drain(ignoreRetrySchedule: true);
+    expect(api.sent, hasLength(maxAutomaticRetryAttempts + 3));
+    expect(services.store.messagesOf('conv-1').single.deliveryState, MessageDeliveryState.pending,
+        reason: 'still queued, not "Not sent"');
+    expect(services.outbox.nextRetryAt('conv-1'), isNotNull);
+
+    // The relay is back: the next automatic drain (the sweep, a reconnect)
+    // sends it, no tap needed.
+    api.gatewayStatus = null;
+    await services.outbox.drain(ignoreRetrySchedule: true);
+    expect(services.outbox.hasPendingWork, isFalse);
+    expect(services.store.messagesOf('conv-1').single.id, 'srv-c-asleep');
   });
 
   test('a rejection the relay would repeat fails the message for the user', () async {

@@ -69,6 +69,8 @@ final conversationCacheProvider =
     database,
     envelopeCodec: ref.read(cryptoAdapterProvider).envelopeCodec,
     cipher: cipher,
+    // A wipe re-encrypts the file under the key that replaced this one.
+    databaseKey: secureStorage.readOrCreateDatabaseKeyHex,
   );
 });
 

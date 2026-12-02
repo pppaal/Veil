@@ -39,7 +39,7 @@ void main() {
 
   test('gives up after the attempt budget and backs off up to 30 seconds', () {
     expect(
-      shouldRetryAutomatically(VeilApiException('down', statusCode: 503), maxAutomaticRetryAttempts),
+      shouldRetryAutomatically(VeilApiException('down', statusCode: 500), maxAutomaticRetryAttempts),
       isFalse,
     );
     expect(
@@ -62,11 +62,35 @@ void main() {
     // A relay that answered is not offline, whatever code it sent.
     expect(
       shouldRetryAutomatically(
-        VeilApiException('gateway', statusCode: 504, code: 'network_timeout'),
+        VeilApiException('failed', statusCode: 500, code: 'network_timeout'),
         maxAutomaticRetryAttempts,
       ),
       isFalse,
     );
+  });
+
+  test('a gateway answering for a relay that is down counts as offline, past the budget too', () {
+    // Cloudflare answers 530 while the tunnel to a sleeping home server is
+    // down, 520-524 while the origin does not answer; Caddy 502 while the
+    // relay restarts.
+    for (final status in [502, 503, 504, 520, 521, 522, 523, 524, 530]) {
+      for (final attempts in [1, maxAutomaticRetryAttempts, maxAutomaticRetryAttempts + 1, 6, 100]) {
+        expect(shouldRetryAutomatically(VeilApiException('gateway', statusCode: status), attempts), isTrue,
+            reason: 'status $status after $attempts attempts');
+      }
+    }
+    // The relay's own failures, and a blob upload, keep the budget.
+    expect(shouldRetryAutomatically(VeilApiException('failed', statusCode: 500), maxAutomaticRetryAttempts), isFalse);
+    expect(shouldRetryAutomatically(VeilApiException('failed', statusCode: 501), 1), isTrue);
+    expect(
+      shouldRetryAutomatically(
+        VeilApiException('upload', statusCode: 530, code: 'attachment_upload_failed'),
+        maxAutomaticRetryAttempts,
+      ),
+      isFalse,
+    );
+    // A refusal the relay would repeat is still final.
+    expect(shouldRetryAutomatically(VeilApiException('revoked', statusCode: 503, code: 'device_not_active'), 1), isFalse);
   });
 
   group('statusCode/code table', () {
@@ -76,8 +100,7 @@ void main() {
       (null, null, false),
       (null, 'unexpected_code', false),
       (500, null, true),
-      (502, 'upstream_failed', true),
-      (503, null, true),
+      (501, 'upstream_failed', true),
       (408, null, true),
       (409, null, true),
       (429, 'rate_limited', true),
@@ -107,10 +130,14 @@ void main() {
       });
     }
 
-    // No response at all: retried within and past the budget.
+    // No response at all, or a gateway's answer for a relay out of reach:
+    // retried within and past the budget.
     const offline = <(int?, String?)>[
       (null, 'network_timeout'),
       (null, 'network_unavailable'),
+      (502, 'upstream_failed'),
+      (503, null),
+      (530, null),
     ];
     for (final (statusCode, code) in offline) {
       test('status $statusCode, code $code -> retried, past the budget too', () {

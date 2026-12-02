@@ -53,12 +53,30 @@ void main() {
     await deliver(alice, bob, 'after expiry');
   });
 
-  test('a session that cannot be refreshed stops trying', () async {
+  test('a refresh that fails for a passing reason is tried again, and live delivery comes back', () async {
+    await deliver(alice, bob, 'before expiry');
+    final stale = bob.realtime.lastAccessToken!;
+    // The first refresh meets the relay restarting; the next one gets through.
+    var refreshes = 0;
+    bob.api.refreshTo = (_) => ++refreshes == 1 ? null : 'token-bob-fresh';
+
+    bob.realtime.serverDisconnect();
+    await waitFor(() => bob.realtime.isConnected, timeout: const Duration(seconds: 8), reason: 'bob gave up after one failed refresh');
+
+    expect(bob.api.tokenRefreshes, [stale, stale]);
+    expect(bob.realtime.lastAccessToken, 'token-bob-fresh');
+    // Live delivery works again.
+    await deliver(alice, bob, 'after expiry');
+  });
+
+  test('a session signed out while its refresh failed stops trying', () async {
     await deliver(alice, bob, 'before expiry');
 
     bob.realtime.serverDisconnect();
     await waitFor(() => bob.api.tokenRefreshes.isNotEmpty, timeout: const Duration(seconds: 5));
-    await Future<void>.delayed(const Duration(seconds: 3));
+    // The session controller signs out a session that cannot come back.
+    await bob.controller.applySession(const AppSessionState(locked: false, initializing: false));
+    await Future<void>.delayed(const Duration(seconds: 4));
 
     expect(bob.api.tokenRefreshes, hasLength(1));
     expect(bob.realtime.isConnected, isFalse);

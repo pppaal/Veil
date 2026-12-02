@@ -73,7 +73,9 @@ class FakeTransferSession {
 }
 
 class FakeAccountRelay extends VeilApiClient {
-  FakeAccountRelay() : super(baseUrl: 'http://relay.invalid/v1');
+  /// [tokenRefresher] is what the app wires in (the session controller's
+  /// refreshSession), reached through [refreshAccessToken] and its gate.
+  FakeAccountRelay({super.tokenRefresher}) : super(baseUrl: 'http://relay.invalid/v1');
 
   final Map<String, FakeAccountUser> usersByHandle = {};
   final Map<String, FakeAccountDevice> devices = {};
@@ -100,6 +102,70 @@ class FakeAccountRelay extends VeilApiClient {
 
   /// Runs after each login challenge was issued.
   void Function()? onChallenge;
+
+  // Refresh tokens as AuthService keeps them: single use, one live token
+  // per family, and a superseded token of a live family revokes the family.
+  final Map<String, ({String familyId, String deviceId})> _refreshTokens = {};
+  final Map<String, String> _familyHead = {};
+  final Map<String, String> _supersededFamily = {};
+
+  /// Refreshes to answer with a network failure before anything rotates.
+  int failRefreshes = 0;
+
+  /// Refreshes to rotate and then answer with a network failure, as a
+  /// connection that drops after the relay rotated the token does.
+  int dropRefreshResponses = 0;
+
+  /// Forgets every refresh token, as a Redis restored from an older
+  /// snapshot, or refresh state unused for 31 days, does.
+  void forgetRefreshTokens() {
+    _refreshTokens.clear();
+    _familyHead.clear();
+    _supersededFamily.clear();
+  }
+
+  /// Whether the JWT guard lets [accessToken] through.
+  bool accepts(String accessToken) => devices[_deviceByAccessToken[accessToken]]?.active ?? false;
+
+  String _issueRefreshToken(String deviceId, {String? familyId}) {
+    final token = _id('refresh');
+    final family = familyId ?? 'family-of-$token';
+    _refreshTokens[token] = (familyId: family, deviceId: deviceId);
+    _familyHead[family] = token;
+    return token;
+  }
+
+  // AuthService.refresh.
+  @override
+  Future<Map<String, dynamic>> refreshAuth(String refreshToken) async {
+    calls.add('POST /auth/refresh');
+    if (failRefreshes > 0) {
+      failRefreshes -= 1;
+      throw VeilApiException('The server is unreachable.', code: 'network_unavailable');
+    }
+    final stored = _refreshTokens.remove(refreshToken);
+    if (stored == null) {
+      final family = _supersededFamily[refreshToken];
+      if (family != null) {
+        final head = _familyHead.remove(family);
+        if (head != null) _refreshTokens.remove(head);
+      }
+      throw VeilApiException('Refresh token invalid', statusCode: 401, code: 'refresh_token_invalid');
+    }
+    _supersededFamily[refreshToken] = stored.familyId;
+    final device = devices[stored.deviceId];
+    if (device == null || !device.active || userOf(device).deleted) {
+      throw VeilApiException('Device is not active', statusCode: 401, code: 'device_not_active');
+    }
+    final accessToken = _id('access');
+    _deviceByAccessToken[accessToken] = device.id;
+    final next = _issueRefreshToken(device.id, familyId: stored.familyId);
+    if (dropRefreshResponses > 0) {
+      dropRefreshResponses -= 1;
+      throw VeilApiException('The request timed out.', code: 'network_timeout');
+    }
+    return {'accessToken': accessToken, 'refreshToken': next};
+  }
 
   String _id(String prefix) => '$prefix-${++_ids}';
 
@@ -168,7 +234,7 @@ class FakeAccountRelay extends VeilApiClient {
     _deviceByAccessToken[accessToken] = device.id;
     return {
       'accessToken': accessToken,
-      'refreshToken': _id('refresh'),
+      'refreshToken': _issueRefreshToken(device.id),
       'userId': device.userId,
       'deviceId': device.id,
     };

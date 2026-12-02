@@ -27,7 +27,12 @@ RUN ./node_modules/.bin/tsc -p packages/shared/tsconfig.json \
 
 WORKDIR /workspace/apps/api
 
-RUN chmod +x docker-entrypoint.sh
+# A Windows checkout made before .gitattributes pinned *.sh to LF has CRLF
+# line endings here, and the kernel then looks for "/bin/sh\r": the container
+# exits with "exec ./docker-entrypoint.sh: no such file or directory" and
+# restarts forever. Strip the carriage returns so such a copy still builds a
+# working image (scripts/policy-check.mjs keeps this step).
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
 
 EXPOSE 3000
 

@@ -311,7 +311,9 @@ deploy preflight against the CI beta fixture and uploads release
 evidence as workflow artifacts. The android-build job keeps the APK it
 builds for 7 days: a debug build for `localhost`, or a profile build for
 your beta server when the repository variables `VEIL_BETA_API_BASE_URL`
-and `VEIL_BETA_REALTIME_URL` are set
+and `VEIL_BETA_REALTIME_URL` are set. With the owner's beta key in the
+Actions secrets, that profile build is signed with it and is not
+debuggable, so each new APK installs over the last
 ([`docs/android-beta-today.md`](docs/android-beta-today.md)).
 
 ---

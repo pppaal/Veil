@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { CLEAN_FIXTURE, runPolicyChecks, runSelfTest, writeTree } from '../policy-check.mjs';
 
@@ -129,4 +130,107 @@ test('Caddy stripping /demo or replacing the viewer headers fails', () => {
     }),
     [],
   );
+});
+
+test('a Caddyfile variable the caddy service is not given fails', () => {
+  const COMPOSE = 'docker-compose.prod.yml';
+  const CADDYFILE = 'infra/caddy/Caddyfile';
+  // The production shape before the fix: two hostnames forwarded, the ACME
+  // address only in the env file, so Caddy read `email` with no address.
+  const caddyfile = `{\n\temail {$ACME_EMAIL}\n}\n\n{$CADDY_PUBLIC_HOSTNAME} {\n${CLEAN_FIXTURE[
+    CADDYFILE
+  ].split('site {\n')[1].trimEnd()}\n`;
+  const compose = (environment) =>
+    [
+      'services:',
+      '  caddy:',
+      '    image: caddy:2-alpine',
+      environment,
+      '    volumes:',
+      '      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro',
+      '',
+    ].join('\n');
+  const failures = failuresFor({
+    [CADDYFILE]: caddyfile,
+    [COMPOSE]: compose(
+      '    environment:\n      CADDY_PUBLIC_HOSTNAME: ${CADDY_PUBLIC_HOSTNAME:?required}\n      CADDY_S3_HOSTNAME: ${CADDY_S3_HOSTNAME:?required}',
+    ),
+  });
+  assert.equal(failures.length, 1, failures.join('\n'));
+  assert.match(failures[0], /^\[caddy-env-forwarded\] The caddy service must pass ACME_EMAIL /);
+
+  // Map form, list form (also at the key's own indent) and flow form all
+  // forward the names; a name only in a comment is not read by Caddy.
+  for (const environment of [
+    '    environment:\n      CADDY_PUBLIC_HOSTNAME: ${CADDY_PUBLIC_HOSTNAME}\n      ACME_EMAIL: ${ACME_EMAIL:?required}',
+    '    environment:\n      - CADDY_PUBLIC_HOSTNAME=${CADDY_PUBLIC_HOSTNAME}\n      - ACME_EMAIL',
+    '    environment:\n    - "CADDY_PUBLIC_HOSTNAME=x"\n    - ACME_EMAIL=ops@example.com',
+    '    environment: { CADDY_PUBLIC_HOSTNAME: x, ACME_EMAIL: y }',
+  ]) {
+    assert.deepEqual(
+      failuresFor({
+        [CADDYFILE]: `# {$NOT_READ} is only mentioned here\n${caddyfile}`,
+        [COMPOSE]: compose(environment),
+      }),
+      [],
+      environment,
+    );
+  }
+
+  // Defaults and runtime {env.NAME} placeholders are read from the same
+  // environment, and a Caddy service under infra/ is checked too.
+  const extra = failuresFor({
+    [CADDYFILE]: `${caddyfile}:8080 {\n\trespond {$GREETING:hello} {env.STATUS_TEXT}\n}\n`,
+    [COMPOSE]: compose(
+      '    environment:\n      CADDY_PUBLIC_HOSTNAME: x\n      ACME_EMAIL: y\n      GREETING: z',
+    ),
+    'infra/docker/edge.yml': `${compose('    environment:\n      ACME_EMAIL: y')}`,
+  }).join('\n');
+  assert.match(
+    extra,
+    /must pass STATUS_TEXT \(read by infra\/caddy\/Caddyfile\) in its environment: docker-compose\.prod\.yml/,
+  );
+  assert.match(
+    extra,
+    /must pass CADDY_PUBLIC_HOSTNAME, GREETING, STATUS_TEXT .*: infra\/docker\/edge\.yml/,
+  );
+});
+
+test('the production compose forwards every variable the real Caddyfile reads', () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+  const real = (path) => readFileSync(join(repoRoot, path), 'utf8');
+  const failures = failuresFor({
+    'infra/caddy/Caddyfile': real('infra/caddy/Caddyfile'),
+    'docker-compose.prod.yml': real('docker-compose.prod.yml'),
+  }).filter((failure) => failure.startsWith('[caddy-env-forwarded]'));
+  assert.deepEqual(failures, []);
+});
+
+test('container files without pinned LF line endings fail', () => {
+  const ATTRIBUTES = '.gitattributes';
+  const DOCKERFILE = 'apps/api/Dockerfile';
+  for (const attributes of [
+    CLEAN_FIXTURE[ATTRIBUTES].replace('Caddyfile text eol=lf\n', ''),
+    CLEAN_FIXTURE[ATTRIBUTES].replace('.env*.example text eol=lf', '.env*.example text eol=crlf'),
+    '* text=auto\n',
+  ]) {
+    assert.match(
+      failuresFor({ [ATTRIBUTES]: attributes }).join('\n'),
+      /\[lf-line-endings\]/,
+      attributes,
+    );
+  }
+
+  // The real image's step, before and after the change: chmod alone leaves a
+  // CRLF clone's entrypoint unrunnable, and a strip after CMD is too late.
+  for (const dockerfile of [
+    'WORKDIR /workspace/apps/api\nRUN chmod +x docker-entrypoint.sh\nCMD ["./docker-entrypoint.sh"]\n',
+    'CMD ["./docker-entrypoint.sh"]\nRUN sed -i \'s/\\r$//\' docker-entrypoint.sh\n',
+  ]) {
+    assert.match(
+      failuresFor({ [DOCKERFILE]: dockerfile }).join('\n'),
+      /\[entrypoint-strips-cr\]/,
+      dockerfile,
+    );
+  }
 });

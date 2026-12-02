@@ -1,0 +1,14 @@
+# Text files are stored with LF, and Git picks text from binary by itself.
+* text=auto
+
+# Files read inside Linux containers stay LF in every checkout, Windows
+# included. Git for Windows otherwise writes CRLF by default (core.autocrlf),
+# and a CRLF docker-entrypoint.sh stops the API container from starting:
+# "exec ./docker-entrypoint.sh: no such file or directory" (the kernel looks
+# for /bin/sh\r). scripts/policy-check.mjs keeps these lines here.
+*.sh text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+.env*.example text eol=lf

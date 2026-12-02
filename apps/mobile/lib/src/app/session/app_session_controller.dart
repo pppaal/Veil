@@ -296,34 +296,104 @@ class AppSessionController extends StateNotifier<AppSessionState> {
     );
   }
 
-  /// Attempts to exchange the stored refresh token for a new access token.
-  /// Returns the fresh access token on success, or `null` if the session
-  /// is no longer usable (caller should fall back to re-authentication).
+  /// A fresh access token for this device, or null when none can be had
+  /// now. Runs inside the API client's TokenRefreshGate, so concurrent
+  /// callers share one attempt (L1).
+  ///
+  /// The stored refresh token is exchanged first. When no answer comes back
+  /// (no network, a timeout, a 5xx) the token is kept for the next try: the
+  /// relay may not have rotated it. When the relay refuses it (401, as
+  /// after a lost rotation answer, a Redis restored from an older snapshot
+  /// or 31 days unused), the device signs in again with its auth key
+  /// through the challenge the relay offers every device. A relay that says
+  /// the device is no longer active, or no longer knows it under its
+  /// handle (revoked, or the account deleted), signs this device out as
+  /// everywhere else, which ends every retry.
   Future<String?> refreshSession() async {
-    final refreshToken = state.refreshToken;
-    if (refreshToken == null || refreshToken.isEmpty) {
-      return null;
-    }
+    final deviceId = state.deviceId;
+    final handle = state.handle;
+    if (deviceId == null || handle == null) return null;
+    final wipes = _storage.wipesBegun;
+    bool stillThisSession() => _storage.wipesBegun == wipes && state.deviceId == deviceId;
 
-    try {
-      final refreshed = await _apiClient.refreshAuth(refreshToken);
-      final newAccess = refreshed['accessToken'] as String?;
-      final newRefresh = refreshed['refreshToken'] as String?;
-      if (newAccess == null || newAccess.isEmpty) {
+    final refreshToken = state.refreshToken;
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      try {
+        final refreshed = await _apiClient.refreshAuth(refreshToken);
+        final newAccess = refreshed['accessToken'] as String?;
+        if (newAccess == null || newAccess.isEmpty || !stillThisSession()) return null;
+        return _adoptTokens(newAccess, refreshed['refreshToken'] as String?);
+      } on VeilApiException catch (error) {
+        if (error.code == 'device_not_active') {
+          await _signOutInactiveDevice(wipes);
+          return null;
+        }
+        // No answer, or one that says nothing about the token: kept.
+        if (error.statusCode != 401) return null;
+      } catch (_) {
         return null;
       }
-      await _storage.updateAccessTokens(
-        accessToken: newAccess,
-        refreshToken: newRefresh,
+    }
+    if (!stillThisSession()) return null;
+    return _signInWithDeviceKey(handle: handle, deviceId: deviceId, wipes: wipes);
+  }
+
+  // The login every device has: a fresh challenge from the relay, signed
+  // with the auth key in the keystore, exchanged for a new token pair (as
+  // _loginAsTransferredDevice does on a new device).
+  Future<String?> _signInWithDeviceKey({
+    required String handle,
+    required String deviceId,
+    required int wipes,
+  }) async {
+    final stored = await _storage.readAuthKeyMaterial();
+    if (stored == null) return null;
+    try {
+      final challenge = await _apiClient.challenge({'handle': handle, 'deviceId': deviceId});
+      final proof = await _cryptoAdapter.deviceAuth.signChallenge(
+        challenge: challenge['challenge'] as String,
+        keyMaterial: DeviceAuthKeyMaterial(publicKey: stored.publicKey, privateKey: stored.privateKey),
       );
-      state = state.copyWith(
-        accessToken: newAccess,
-        refreshToken: newRefresh ?? state.refreshToken,
-      );
-      return newAccess;
+      final verified = await _apiClient.verify({
+        'challengeId': challenge['challengeId'],
+        'deviceId': deviceId,
+        'signature': proof,
+      });
+      final newAccess = verified['accessToken'] as String?;
+      if (newAccess == null ||
+          newAccess.isEmpty ||
+          verified['deviceId'] != deviceId ||
+          _storage.wipesBegun != wipes ||
+          state.deviceId != deviceId) {
+        return null;
+      }
+      return _adoptTokens(newAccess, verified['refreshToken'] as String?);
+    } on VeilApiException catch (error) {
+      // The relay asked about this very device and handle: it has been
+      // revoked, moved to another phone or its account deleted.
+      if (error.code == 'device_not_active' || error.code == 'active_device_not_found') {
+        await _signOutInactiveDevice(wipes);
+      }
+      return null;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<String> _adoptTokens(String accessToken, String? refreshToken) async {
+    await _storage.updateAccessTokens(accessToken: accessToken, refreshToken: refreshToken);
+    state = state.copyWith(
+      accessToken: accessToken,
+      refreshToken: refreshToken ?? state.refreshToken,
+    );
+    return accessToken;
+  }
+
+  // What a device_not_active answer does anywhere (handleSecurityException),
+  // unless a sign-out has already begun since the attempt started.
+  Future<void> _signOutInactiveDevice(int wipes) async {
+    if (_storage.wipesBegun != wipes) return;
+    await _clearLocalState(preserveOnboardingAccepted: true, preservePin: false);
   }
 
   Future<void> wipeLocalDeviceState() async {

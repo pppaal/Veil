@@ -217,7 +217,7 @@ builds the APK, so you need no Flutter install.
 - The app has no calls, voice messages, stories, stickers or assistant
 - English only, one design system:
   [docs/mobile-design-system.md](docs/mobile-design-system.md)
-- Refresh on 401 in the API client
+- Refresh on 401 in the API client; a refused refresh token is replaced by a fresh device-key login
 - Release builds fail loudly when `keystore.properties` is missing
 - iOS deployment target 14.0, R8 proguard rules, removed cydia probe
 

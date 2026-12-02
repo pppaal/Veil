@@ -42,8 +42,24 @@ const _offlineErrorCodes = {
   'network_unavailable',
 };
 
+// What a gateway in front of the relay answers while the relay itself is
+// down: Caddy's 502 during a restart, Cloudflare's 5xx (520-524) when the
+// origin does not answer and its 530 when the tunnel is down, as when the
+// home server sleeps. The relay never saw the frame, so these count as
+// offline: retried with backoff, outside the attempt budget. A blob upload
+// stays under the budget, since each retry sends the whole blob again.
+const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};
+
+bool _relayOutOfReach(VeilApiException error) {
+  final statusCode = error.statusCode;
+  if (statusCode == null) return _offlineErrorCodes.contains(error.code);
+  return _gatewayStatuses.contains(statusCode) &&
+      error.code != 'attachment_upload_failed' &&
+      !_permanentRelayErrorCodes.contains(error.code);
+}
+
 bool shouldRetryAutomatically(Object error, int retryCount) {
-  if (error is VeilApiException && error.statusCode == null && _offlineErrorCodes.contains(error.code)) {
+  if (error is VeilApiException && _relayOutOfReach(error)) {
     return true;
   }
   if (retryCount >= maxAutomaticRetryAttempts) {

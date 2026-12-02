@@ -1,0 +1,19 @@
+# Text files are stored with LF and checked out with LF on every system, so
+# Prettier and the gates see the same bytes everywhere. Git picks text from
+# binary by itself.
+* text=auto eol=lf
+
+# Files read inside Linux containers. They are LF through the line above
+# already; these lines say so outright, so an edit there cannot turn them
+# back to CRLF. Git for Windows otherwise writes CRLF by default
+# (core.autocrlf), and a CRLF docker-entrypoint.sh stops the API container
+# from starting: "/usr/local/bin/docker-entrypoint.sh: exec: line 11:
+# ./docker-entrypoint.sh: not found" (the kernel looks for /bin/sh\r).
+# scripts/policy-check.mjs keeps these lines here.
+*.sh text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+.env*.example text eol=lf
+*.conf text eol=lf

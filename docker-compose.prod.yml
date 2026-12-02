@@ -174,9 +174,14 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    # Caddy reads every {$NAME} in the Caddyfile from this container's own
+    # environment; --env-file only fills the ${...} below. A name missing
+    # here reaches Caddy empty, and `email` with no address is a parse error,
+    # so Caddy never starts (scripts/policy-check.mjs checks the list).
     environment:
       CADDY_PUBLIC_HOSTNAME: ${CADDY_PUBLIC_HOSTNAME:?CADDY_PUBLIC_HOSTNAME required (or remove caddy and use cloudflared)}
       CADDY_S3_HOSTNAME: ${CADDY_S3_HOSTNAME:?CADDY_S3_HOSTNAME required}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL required (the Let's Encrypt account address)}
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - veil_prod_caddy_data:/data

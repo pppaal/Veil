@@ -90,6 +90,20 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // The Flutter Gradle plugin adds `profile` as a copy of `debug`: the
+        // debug key, and debuggable. CI builds the testers' APK in profile
+        // mode and, when the owner's beta key is in the Actions secrets,
+        // writes keystore.properties from it (.github/workflows/ci.yml,
+        // docs/android-beta-today.md). Then every profile APK is signed with
+        // that one key, so a newer APK installs over the old app and keeps its
+        // account, and it is not debuggable, so `adb run-as` cannot read the
+        // app's storage. Without the file nothing changes.
+        getByName("profile") {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+                isDebuggable = false
+            }
+        }
     }
 }
 

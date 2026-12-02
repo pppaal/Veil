@@ -106,9 +106,10 @@ Duration retryDelayForAttempt(int retryCount) {
 }
 
 /// [pending] as an attempt to send it starts at [now]. Every attempt counts
-/// in retryCount. A failed message sent again (the user's retry, or its
-/// conversation retried once an identity change is approved) starts over:
-/// both counts go back to none, so it has the whole budget again.
+/// in retryCount. A failed message is only sent again on a person's action
+/// (a tap on retry, or its conversation sent again once an identity change
+/// or a held account is answered); it starts over: both counts go back to
+/// none, so it has the whole budget again.
 PendingMessageRecord startAttempt(PendingMessageRecord pending, DateTime now) {
   final again = pending.state == MessageDeliveryState.failed;
   return pending.copyWith(

@@ -315,13 +315,15 @@ class PendingMessageRecord {
   /// the first row the upgrade to schema 13 numbered (its numbers start at 0).
   final int queueOrder;
 
-  /// Every attempt to send it, the one under way included: the wait before
-  /// the next automatic retry grows with it (see retry_policy.dart).
+  /// Every attempt to send it since it was queued or last sent again by
+  /// hand, the one under way included: the wait before the next automatic
+  /// retry grows with it (see retry_policy.dart).
   final int retryCount;
 
-  /// The failed attempts the relay answered, which the 5-attempt budget
-  /// counts (see retry_policy.dart): a send that got no response, or only a
-  /// gateway's answer for a relay that is down, adds none.
+  /// The failed attempts the 5-attempt budget counts (see retry_policy.dart):
+  /// those the relay or the storage answered, and failures on the phone
+  /// itself. A send that got no response, or only a gateway's answer for a
+  /// relay that is down, adds none.
   final int answeredFailures;
   final DateTime? lastAttemptAt;
   final DateTime? nextRetryAt;

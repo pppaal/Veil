@@ -69,7 +69,7 @@ Every conversation-scoped endpoint and realtime handler authorizes through one d
 - `read`
   - The recipient marked the message as read.
 - `failed`
-  - The relay refused the send with a permanent error, or (mobile) answered 5 of its attempts with a retryable error. Attempts that got no response, or only a gateway's answer for a relay that is down (502, 503, 504, 520-524, 530), are not counted, except a gateway's answer to a blob upload. A send that got only those does not become `failed` on its own.
+  - The relay refused the send with a permanent error, or (mobile) 5 of its attempts failed with a retryable error that counts: an answer from the relay, or a failure on the phone itself. Attempts that got no response, or only a gateway's answer for a relay that is down (502, 503, 504, 520-524, 530), are not counted, except a gateway's answer to a blob upload. A send that got only those does not become `failed` on its own.
 - Sender-side message bubbles should keep the body readable and surface delivery state as a short explicit badge, not a verbose sentence.
 
 ## Retry and reconnect behavior

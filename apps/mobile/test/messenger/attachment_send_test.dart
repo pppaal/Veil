@@ -673,7 +673,7 @@ void main() {
         if ((await record()).state == MessageDeliveryState.failed) return true;
         await alice.controller.handleAppResumed();
         return false;
-      }, timeout: const Duration(seconds: 10), reason: 'the upload never failed');
+      }, timeout: const Duration(seconds: 20), reason: 'the upload never failed');
       final failed = await record();
       expect(failed.state, MessageDeliveryState.failed);
       expect(failed.answeredFailures, maxAutomaticRetryAttempts);

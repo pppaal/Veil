@@ -586,14 +586,38 @@ bool _hasAuthorityInWord(NormalizedText t) =>
     t.looseTokens.any((w) => koAuthorityInWord.hasMatch(w.text)) ||
     splitShortWords(t).any(koAuthorityInWord.hasMatch);
 
+// What the link checks read of [link]: the host and path it opens, and its
+// port, login and whether it hides its host (hasRiskyHost). Two links the
+// same in all of these get the same answers. Whether the host as written
+// holds a character outside ASCII is left out. Where the two readings
+// differ in it, the joined one folded full-width letters or full stops to
+// the plain ones a browser opens, so that host is read once, as the plain
+// host it opens; any other such host opens with an xn-- label, which reads
+// as hidden either way.
+(String, String, int?, String, bool) _readAs(FoundLink link) =>
+    (link.host, link.path, link.port, link.userInfo, link.hidesHost);
+
 /// Every signal in [text]. Links are read from the text before look-alike
-/// letters are folded, so a host written in Cyrillic stays odd.
+/// letters are folded, so a host written in Cyrillic stays odd. They are
+/// read twice: once with the characters that show nothing taken out, and
+/// once as the chat screen finds them (MessageText: the message as written,
+/// up to where [checkedPart] stops), where such a character still ends a
+/// word. A link of the second reading that the first did not read the same
+/// (see [_readAs]) is read too, so every link a tap can open is checked;
+/// its place is in the message as written.
 RiskSignals detectSignals(String text) {
-  final checked = checkedPart(text).text;
+  final part = checkedPart(text);
+  final checked = part.text;
   final t = normalizeChecked(checked);
   final compact = t.compact;
   final linkText = foldWidth(checked);
-  final links = findLinks(linkText);
+  final joined = findLinks(linkText);
+  final read = {for (final l in joined) _readAs(l)};
+  final drawn = [
+    for (final l in findLinks(text.substring(0, part.end)))
+      if (!read.contains(_readAs(l))) l,
+  ];
+  final links = [...joined, ...drawn];
   final s = <Signal>{};
   void mark(Signal signal, bool present) {
     if (present) s.add(signal);
@@ -644,7 +668,9 @@ RiskSignals detectSignals(String text) {
   mark(Signal.softShortener, links.any(isSoftShortLink));
   mark(Signal.lookalikeDomain, links.any((l) => isLookalikeHost(l.host)));
   mark(Signal.riskyHost, links.any(hasRiskyHost));
-  mark(Signal.officialDomain, allLinksOfficial(linkText, links));
+  // allLinksOfficial holds the places of [joined] against [linkText]; the
+  // links drawn have places in the message as written.
+  mark(Signal.officialDomain, allLinksOfficial(linkText, joined) && drawn.every(isOfficialLink));
 
   mark(Signal.kin, ko(koKin) || _hasGluedKinClaim(t) || en(_enKin));
   mark(Signal.socialKin, ko(koSocialKin));

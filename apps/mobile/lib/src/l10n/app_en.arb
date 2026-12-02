@@ -673,6 +673,8 @@
   "@riskLineGiftCard": {"description": "Line under a message that asks for gift card codes."},
   "riskLineCode": "Asks for a verification code. Don't share it.",
   "@riskLineCode": {"description": "Line under a message that asks for a verification code."},
+  "riskLineTransferCode": "Asks for your transfer code. Don't share it.",
+  "@riskLineTransferCode": {"description": "Line under a message that asks for the transfer code from Move to a new phone."},
   "riskLineId": "Asks for ID or card details. Don't send them.",
   "@riskLineId": {"description": "Line under a message that asks for ID or card details."},
   "riskLineRemoteApp": "Asks you to install a remote-control app. Don't install it.",

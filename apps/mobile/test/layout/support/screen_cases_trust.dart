@@ -30,7 +30,8 @@ import 'trust_seed.dart';
 // changed" notice with the keyboard, and the nudge to verify in Sam's busy
 // chat while his number was never compared; and a stranger's request
 // holding a warn line (a money ask) and a strong one (a code ask) under an
-// everyday line that has none. Then what guards verifying and the account move: the
+// everyday line that has none, and another's holding the warn line of a
+// transfer code ask. Then what guards verifying and the account move: the
 // claim's "How to check" sheet, the careful Mark as verified dialog on the
 // claimant's safety number, the plain one on Sam's, the re-verify dialog of
 // a changed number, the line over a composer that refused to send the move
@@ -81,6 +82,16 @@ const List<ScreenCase> trustScreenCases = [
     primaryExtent: chatMessagesExtent,
     minPrimaryShare: minPrimaryContentShare,
     settle: _expectRiskLines,
+  ),
+  ScreenCase(
+    'chat-request-transfer-code-line',
+    screen: ChatRoomScreen,
+    file: 'chat_room_screen.dart',
+    location: '/chat/$transferStrangerConversationId',
+    attention: ChatAttention(trust: TrustCase.transferCodeLine),
+    primaryExtent: chatMessagesExtent,
+    minPrimaryShare: minPrimaryContentShare,
+    settle: _expectTransferCodeLine,
   ),
   ScreenCase(
     'chat-request-group',
@@ -255,6 +266,18 @@ Future<void> _expectRiskLines(WidgetTester tester) async {
   ]));
   expect(find.text(_en.riskLineMoney), findsOneWidget);
   expect(find.text(_en.riskLineCode), findsOneWidget);
+}
+
+// The request frame with one warn line, the transfer code's, under the ask
+// and none under the everyday line.
+Future<void> _expectTransferCodeLine(WidgetTester tester) async {
+  await pumpFrames(tester, frames: 10);
+  expect(find.byType(ChatRequestBar), findsOneWidget, reason: 'the request bar is not in the composer\'s place');
+  final line = find.byType(MessageRiskLine);
+  expect(line, findsOneWidget, reason: 'one warn line, nothing under the everyday line');
+  expect(tester.widget<MessageRiskLine>(line).risk,
+      const MessageRisk(level: RiskLevel.warn, reason: RiskReason.asksForTransferCode));
+  expect(find.text(_en.riskLineTransferCode), findsOneWidget);
 }
 
 Future<void> _expectGroupRequest(WidgetTester tester) async {

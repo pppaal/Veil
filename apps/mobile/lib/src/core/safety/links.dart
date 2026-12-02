@@ -637,11 +637,14 @@ bool _holdsBrandDomain(String host) {
   return false;
 }
 
+/// Whether [link] is to a brand's own domain, written plainly.
+bool isOfficialLink(FoundLink link) => isBrandHost(link.host) && !hasRiskyHost(link);
+
 /// Whether every link in [links] is a brand's own domain and [text] names no
 /// other host that [findLinks] did not take.
 bool allLinksOfficial(String text, List<FoundLink> links) {
   if (links.isEmpty) return false;
-  if (!links.every((l) => isBrandHost(l.host) && !hasRiskyHost(l))) return false;
+  if (!links.every(isOfficialLink)) return false;
   for (final m in _hostLike.allMatches(text)) {
     if (!links.any((l) => m.start < l.end && m.end > l.start)) return false;
   }

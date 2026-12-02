@@ -517,7 +517,7 @@ claims:
       - test: apps/mobile/test/integration/hostile_relay_test.dart
         name: "a frame the relay labels as mine does not accept a stranger's chat"
   - id: on-device-scam-warnings
-    text: "Scam warnings are fixed rules that run on the phone, not a model and not a server: a line under someone else's message names one reason (a family or new-phone claim, a money, gift card, code or ID ask, a remote-control app, an app file, a hidden or look-alike link, a fake delivery, bank, police, government or investment message), and a file named .apk, .xapk or .apks gets the app-file line from any sender and asks before it opens or saves. The checker imports nothing that can reach the network, and neither the text, the result nor the matched words go anywhere; a report from a message request carries the same fields as any report and none of the message's text. Rules can be dodged, so a message with no warning can still be a scam."
+    text: "Scam warnings are fixed rules that run on the phone, not a model and not a server: a line under someone else's message names one reason (a family or new-phone claim, a money, gift card, code, transfer-code or ID ask, a remote-control app, an app file, a hidden or look-alike link, a fake delivery, bank, police, government or investment message), and a file named .apk, .xapk or .apks gets the app-file line from any sender and asks before it opens or saves. The checker imports nothing that can reach the network, and neither the text, the result nor the matched words go anywhere; a report from a message request carries the same fields as any report and none of the message's text. Rules can be dodged, so a message with no warning can still be a scam."
     sources:
       - file: README.md
         quote: "Message requests and scam warnings, worked out on the phone by fixed rules that send nothing: not the text they read, their result or a link."
@@ -547,6 +547,10 @@ claims:
         name: "a flagged message gets one line with one reason, and a verified sender's at most a mild one"
       - test: apps/mobile/test/chat/message_risk_line_test.dart
         name: "the risk line sits under the bubble in the tone of its level"
+      - test: apps/mobile/test/chat/message_risk_line_test.dart
+        name: "an ask for the transfer code gets the transfer-code line"
+      - test: apps/mobile/test/chat/message_text_links_test.dart
+        name: "every link drawn is a link the checker reads"
       - test: apps/mobile/test/chat/app_file_test.dart
         name: "an app file gets the app-file line from any sender, and opening or saving it asks first"
       - test: apps/mobile/test/safety/message_request_relay_test.dart

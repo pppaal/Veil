@@ -13,6 +13,7 @@ String riskLineText(AppLocalizations l10n, RiskReason reason, {bool file = false
       RiskReason.asksForMoney => l10n.riskLineMoney,
       RiskReason.asksForGiftCard => l10n.riskLineGiftCard,
       RiskReason.asksForCode => l10n.riskLineCode,
+      RiskReason.asksForTransferCode => l10n.riskLineTransferCode,
       RiskReason.asksForId => l10n.riskLineId,
       RiskReason.asksToInstallApp => l10n.riskLineRemoteApp,
       RiskReason.appFile => file ? l10n.riskLineAppFileAttached : l10n.riskLineAppFile,

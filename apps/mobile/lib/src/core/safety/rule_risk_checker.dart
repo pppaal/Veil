@@ -26,6 +26,7 @@ const reasonOrder = [
   RiskReason.newPhoneClaim,
   RiskReason.familyClaim,
   RiskReason.asksForCode,
+  RiskReason.asksForTransferCode,
   RiskReason.asksForGiftCard,
   RiskReason.asksForId,
   RiskReason.asksForMoney,
@@ -41,17 +42,23 @@ const reasonOrder = [
 typedef _Who = ({RiskRelationship relationship, bool startedByMe});
 
 /// One pattern: which action signals let it read earlier texts, and its
-/// score (0 when its gate is shut) and reason for a set of signals.
+/// score (0 when its gate is shut) and reason for a set of signals and a
+/// sender.
 class _Pattern {
   const _Pattern(this.actions, this.score, this.reason);
 
   final Set<Signal> actions;
   final int Function(Set<Signal> s, _Who who) score;
-  final RiskReason Function(Set<Signal> s) reason;
+  final RiskReason Function(Set<Signal> s, _Who who) reason;
 }
 
 bool _notTrusted(_Who who) =>
     who.relationship == RiskRelationship.unknown || who.relationship == RiskRelationship.changed;
+
+// P4's ask for a code: from an account the user does not know, or one that
+// is not asking how to fix its own code that never came (codeTrouble).
+bool _asksForCode(Set<Signal> s, _Who who) =>
+    s.contains(Signal.codeAsk) && (_notTrusted(who) || !s.contains(Signal.codeTrouble));
 
 int _sum(Set<Signal> s, Map<Signal, int> weights) {
   var total = 0;
@@ -89,7 +96,7 @@ final _patterns = <_Pattern>[
           }) +
           (story && s.contains(Signal.socialKin) ? 1 : 0);
     },
-    (s) => s.contains(Signal.deviceStory) || s.contains(Signal.newAccountClaim)
+    (s, _) => s.contains(Signal.deviceStory) || s.contains(Signal.newAccountClaim)
         ? RiskReason.newPhoneClaim
         : RiskReason.familyClaim,
   ),
@@ -117,7 +124,7 @@ final _patterns = <_Pattern>[
         Signal.callAvoid: 2,
       });
     },
-    (_) => RiskReason.asksForMoney,
+    (_, __) => RiskReason.asksForMoney,
   ),
   // P3 gift card.
   _Pattern(
@@ -125,22 +132,22 @@ final _patterns = <_Pattern>[
     (s, who) => s.contains(Signal.giftAsk)
         ? _sum(s, const {Signal.giftAsk: 5, Signal.pinBack: 2, Signal.urgency: 1, Signal.deviceStory: 2})
         : 0,
-    (_) => RiskReason.asksForGiftCard,
+    (_, __) => RiskReason.asksForGiftCard,
   ),
   // P4 code. Someone the user knows asking how to fix their own code that
   // never came asks for nothing of the user's (codeTrouble). An ask for
   // Veil's move code scores lower, urgent or not: warn from a new or changed
   // account, mild from a known or saved one (a child may be setting up a
-  // parent's new phone).
+  // parent's new phone). Its line names the transfer code, as the app does.
   _Pattern(
     {Signal.codeAsk, Signal.moveCodeAsk},
     (s, who) {
-      if (s.contains(Signal.codeAsk) && (_notTrusted(who) || !s.contains(Signal.codeTrouble))) {
+      if (_asksForCode(s, who)) {
         return _sum(s, const {Signal.codeAsk: 7, Signal.urgency: 1, Signal.mistake: 2});
       }
       return s.contains(Signal.moveCodeAsk) ? 5 : 0;
     },
-    (_) => RiskReason.asksForCode,
+    (s, who) => _asksForCode(s, who) ? RiskReason.asksForCode : RiskReason.asksForTransferCode,
   ),
   // P5 ID.
   _Pattern(
@@ -153,7 +160,7 @@ final _patterns = <_Pattern>[
       if (!s.contains(Signal.idAsk) || !pressure) return 0;
       return _sum(s, const {Signal.idAsk: 7, Signal.cardSecret: 2, Signal.urgency: 1});
     },
-    (_) => RiskReason.asksForId,
+    (_, __) => RiskReason.asksForId,
   ),
   // P6 remote app. From a saved or known account (a child setting up a
   // parent's laptop) it stays mild unless an agency or a bank is named.
@@ -177,25 +184,25 @@ final _patterns = <_Pattern>[
       final mildCap = warnScore - 1 - relationshipAdjustment[who.relationship]!;
       return score < mildCap ? score : mildCap;
     },
-    (_) => RiskReason.asksToInstallApp,
+    (_, __) => RiskReason.asksToInstallApp,
   ),
   // P7 app file.
   _Pattern(
     {Signal.install},
     (s, who) => s.contains(Signal.apk) ? _sum(s, const {Signal.apk: 9, Signal.install: 1}) : 0,
-    (_) => RiskReason.appFile,
+    (_, __) => RiskReason.appFile,
   ),
   // P8 lookalike link.
   _Pattern(
     const {},
     (s, who) => s.contains(Signal.lookalikeDomain) ? 8 : 0,
-    (_) => RiskReason.lookalikeLink,
+    (_, __) => RiskReason.lookalikeLink,
   ),
   // P9 hidden link.
   _Pattern(
     const {},
     (s, who) => _sum(s, const {Signal.shortener: 3, Signal.riskyHost: 5, Signal.softShortener: 1}),
-    (_) => RiskReason.hiddenLink,
+    (_, __) => RiskReason.hiddenLink,
   ),
   // P10 delivery.
   _Pattern(
@@ -211,7 +218,7 @@ final _patterns = <_Pattern>[
               Signal.officialDomain: -3,
             })
         : 0,
-    (_) => RiskReason.fakeDelivery,
+    (_, __) => RiskReason.fakeDelivery,
   ),
   // P11 bank. A money ask alone opens it only from an account the user does
   // not know: family asking for money that mentions a loan is P2's.
@@ -232,7 +239,7 @@ final _patterns = <_Pattern>[
             Signal.officialDomain: -3,
           });
     },
-    (_) => RiskReason.fakeBank,
+    (_, __) => RiskReason.fakeBank,
   ),
   // P12 authority.
   _Pattern(
@@ -251,7 +258,7 @@ final _patterns = <_Pattern>[
       return (strongAct ? 9 : (carriedAct ? 5 : 0)) +
           _sum(s, const {Signal.authorityWeak: 1, Signal.safeAccount: 6, Signal.secrecy: 2, Signal.urgency: 1});
     },
-    (_) => RiskReason.fakeAuthority,
+    (_, __) => RiskReason.fakeAuthority,
   ),
   // P13 government.
   _Pattern(
@@ -265,7 +272,7 @@ final _patterns = <_Pattern>[
               Signal.officialDomain: -3,
             })
         : 0,
-    (_) => RiskReason.fakeGovernment,
+    (_, __) => RiskReason.fakeGovernment,
   ),
   // P14 investment. Talk of high returns alone (bragging, a loss, the news)
   // is no pitch: it needs an invitation, an ask, a link or a guarantee, or,
@@ -283,7 +290,7 @@ final _patterns = <_Pattern>[
       if (!s.contains(Signal.invest) || !hook) return 0;
       return 5 + _sum(s, const {Signal.guarantee: 2, Signal.highReturn: 2, Signal.feeFirst: 2});
     },
-    (_) => RiskReason.investment,
+    (_, __) => RiskReason.investment,
   ),
 ];
 
@@ -334,7 +341,7 @@ class RuleRiskChecker implements MessageRiskChecker {
       }
       if (raw <= 0) continue;
       final adjusted = raw + adjustment;
-      final reason = pattern.reason(signals);
+      final reason = pattern.reason(signals, who);
       if (bestReason == null ||
           adjusted > bestScore ||
           (adjusted == bestScore && reasonOrder.indexOf(reason) < reasonOrder.indexOf(bestReason))) {

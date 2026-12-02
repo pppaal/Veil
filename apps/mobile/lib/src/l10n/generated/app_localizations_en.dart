@@ -2024,6 +2024,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get riskLineCode => 'Asks for a verification code. Don\'t share it.';
 
   @override
+  String get riskLineTransferCode =>
+      'Asks for your transfer code. Don\'t share it.';
+
+  @override
   String get riskLineId => 'Asks for ID or card details. Don\'t send them.';
 
   @override

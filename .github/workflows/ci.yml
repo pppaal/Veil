@@ -268,9 +268,14 @@ jobs:
           mkdir -p "$(dirname "$keystore")"
           # Line breaks and spaces from copying the text are dropped first.
           if ! printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$keystore" 2>/dev/null; then
-            echo "::error::VEIL_BETA_KEYSTORE_BASE64 is not base64 text. Copy the whole .b64 file again (docs/android-beta-today.md)."
+            echo "::error::VEIL_BETA_KEYSTORE_BASE64 is not base64 text. Copy all the text in veil-beta-key.txt again (docs/android-beta-today.md)."
             exit 1
           fi
+          # A password or alias copied out of a file or an editor can carry
+          # the line break at its end; the key's own never has one.
+          KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          KEY_PASSWORD=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
+          KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
           # A key with no password of its own uses the keystore password.
           if [ -z "$KEY_PASSWORD" ]; then
             KEY_PASSWORD="$KEYSTORE_PASSWORD"
@@ -282,11 +287,15 @@ jobs:
           # printed; it stays the same in every run signed with this key.
           if ! keytool -certreq -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
             -alias "$KEY_ALIAS" -keypass:env KEY_PASSWORD -file /dev/null > /dev/null 2>&1; then
-            echo "::error::The beta keystore did not open with VEIL_BETA_KEYSTORE_PASSWORD and VEIL_BETA_KEY_ALIAS (and VEIL_BETA_KEY_PASSWORD, if set)."
+            echo "::error::The beta keystore did not open with VEIL_BETA_KEYSTORE_PASSWORD and VEIL_BETA_KEY_ALIAS (and VEIL_BETA_KEY_PASSWORD, if set). Paste the text in veil-beta-key-password.txt again, and check the alias is veil-beta (docs/android-beta-today.md)."
             exit 1
           fi
-          keytool -list -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
-            | grep -i 'fingerprint' || true
+          # The SHA-256 of the key's public certificate, as apksigner prints
+          # it; "Check the APK" compares the built APK's signer with it.
+          certificate=$(keytool -exportcert -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
+            -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1)
+          echo "Beta key certificate SHA-256: ${certificate}"
+          echo "certificate=${certificate}" >> "$GITHUB_OUTPUT"
           # Properties files treat a backslash as an escape.
           escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
           {
@@ -327,6 +336,7 @@ jobs:
         env:
           MODE: ${{ steps.target.outputs.mode }}
           SIGNED: ${{ steps.signing.outputs.signed }}
+          CERTIFICATE: ${{ steps.signing.outputs.certificate }}
         run: |
           apk="apps/mobile/build/app/outputs/flutter-apk/app-${MODE}.apk"
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -344,6 +354,13 @@ jobs:
           fi
           if [ "$SIGNED" = true ] && echo "$badging" | grep -q '^application-debuggable'; then
             echo "::error::The beta-key APK is debuggable; build.gradle.kts must turn that off for profile builds."
+            exit 1
+          fi
+          # Gradle could still have signed with the debug key; then the APK
+          # would not install over the testers' app.
+          signer=$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1 | tr 'A-F' 'a-f')
+          if [ "$SIGNED" = true ] && [ "$signer" != "$CERTIFICATE" ]; then
+            echo "::error::The APK is not signed with the beta key (APK ${signer:-unknown}, beta key ${CERTIFICATE}); check signingConfig for profile in build.gradle.kts."
             exit 1
           fi
 

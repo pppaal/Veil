@@ -37,9 +37,10 @@ Studio. Plan for about an hour. There is no iPhone build yet.
 - A PC that stays awake for the whole test: while it sleeps, Veil stops
   working. On Windows, open **Settings > System > Power** (**Power & battery**
   on a laptop, **Power & sleep** on Windows 10) and set sleep to **Never**. On
-  a Mac, open **System Settings > Battery > Options** (desktop Macs:
-  **Energy**) and turn on **Prevent automatic sleeping when the display is
-  off**.
+  a Mac laptop, open **System Settings > Battery > Options**, turn on
+  **Prevent automatic sleeping on power adapter when the display is off** and
+  keep it plugged in. On a desktop Mac, open **System Settings > Energy** and
+  turn on **Prevent automatic sleeping when the display is off**.
 - A free Cloudflare account with a domain name on it. Any cheap domain works.
   A domain bought through Cloudflare is ready at once. Moving a domain you
   already own to Cloudflare means changing its nameservers, which can take
@@ -129,7 +130,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
    ```bash
    cd ~
    export VEIL_BETA_PASSWORD=$(openssl rand -hex 24)
-   echo "$VEIL_BETA_PASSWORD" > veil-beta-key-password.txt
+   printf '%s' "$VEIL_BETA_PASSWORD" > veil-beta-key-password.txt
    MSYS_NO_PATHCONV=1 docker run --rm -e VEIL_BETA_PASSWORD eclipse-temurin:17-jre sh -c \
      'keytool -genkeypair -keystore /tmp/k.p12 -storetype PKCS12 -storepass:env VEIL_BETA_PASSWORD -alias veil-beta -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Veil private beta" >&2 && base64 -w0 /tmp/k.p12' > veil-beta-key.txt
    ```
@@ -148,7 +149,8 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
    To see a file's text, run `notepad veil-beta-key.txt` on Windows or
    `open -e veil-beta-key.txt` on a Mac. Keep both files somewhere private
    and safe, outside the repository folder, and never send them to anyone:
-   without them, no later build can install over the app.
+   if the secrets are ever lost, only these files let a later build install
+   over the app.
 3. Build: go to **Actions > private-beta-ci > Run workflow**, pick the branch
    `main` and press **Run workflow**. A run that started before you added the
    variables builds for localhost: start a new one with **Run workflow**.

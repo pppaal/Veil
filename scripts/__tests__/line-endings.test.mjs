@@ -25,38 +25,66 @@ const inGitCheckout = (() => {
   }
 })();
 
-test(
-  'a Windows checkout keeps the files containers read at LF',
-  { skip: !inGitCheckout && 'not a git checkout' },
-  () => {
-    const paths = [
-      ...git('ls-files', '--', '*.sh').split('\n').filter(Boolean),
-      'apps/api/Dockerfile',
-      'infra/caddy/Caddyfile',
-      'docker-compose.prod.yml',
-      'docker-compose.demo.yml',
-      'infra/docker/docker-compose.yml',
-      '.env.example',
-      '.env.beta.example',
-      '.env.prod.example',
-    ];
-    assert.ok(paths.includes('apps/api/docker-entrypoint.sh'));
-    const out = join(scratch, 'windows-checkout');
-    // What Git for Windows does with its defaults: core.autocrlf=true.
-    git(
-      '-c',
-      'core.autocrlf=true',
-      '-c',
-      'core.eol=crlf',
-      'checkout-index',
-      `--prefix=${out}/`,
-      '--',
-      ...paths,
-    );
-    const crlf = paths.filter((path) => readFileSync(join(out, path), 'utf8').includes('\r'));
-    assert.deepEqual(crlf, [], `checked out with CRLF: ${crlf.join(', ')}`);
-  },
-);
+// What a Windows checkout writes: Git for Windows' default
+// (core.autocrlf=true), and core.autocrlf=false, where core.eol=native means
+// CRLF for every text file .gitattributes does not pin.
+const windowsCheckouts = [
+  ['core.autocrlf=true', ['-c', 'core.autocrlf=true', '-c', 'core.eol=crlf']],
+  ['core.autocrlf=false', ['-c', 'core.autocrlf=false', '-c', 'core.eol=crlf']],
+];
+
+const checkedOutWithCrlf = (name, config, paths) => {
+  const out = join(scratch, name.replace(/\W/g, '-'));
+  git(...config, 'checkout-index', `--prefix=${out}/`, '--', ...paths);
+  return paths.filter((path) => readFileSync(join(out, path), 'utf8').includes('\r'));
+};
+
+for (const [name, config] of windowsCheckouts) {
+  test(
+    `a Windows checkout (${name}) keeps the files containers read at LF`,
+    { skip: !inGitCheckout && 'not a git checkout' },
+    () => {
+      const paths = [
+        ...git('ls-files', '--', '*.sh').split('\n').filter(Boolean),
+        'apps/api/Dockerfile',
+        'infra/caddy/Caddyfile',
+        'infra/docker/coturn/coturn.conf',
+        'docker-compose.prod.yml',
+        'docker-compose.demo.yml',
+        'infra/docker/docker-compose.yml',
+        '.env.example',
+        '.env.beta.example',
+        '.env.prod.example',
+      ];
+      assert.ok(paths.includes('apps/api/docker-entrypoint.sh'));
+      const crlf = checkedOutWithCrlf(`containers-${name}`, config, paths);
+      assert.deepEqual(crlf, [], `checked out with CRLF: ${crlf.join(', ')}`);
+    },
+  );
+
+  // Prettier (endOfLine lf) and the gates read the sources too.
+  test(
+    `a Windows checkout (${name}) keeps sources and docs at LF`,
+    { skip: !inGitCheckout && 'not a git checkout' },
+    () => {
+      const paths = git(
+        'ls-files',
+        '-z',
+        '--',
+        'scripts/*.mjs',
+        'apps/api/src/main.ts',
+        'apps/mobile/lib/main.dart',
+        'docs/*.md',
+        'README.md',
+      )
+        .split('\0')
+        .filter(Boolean);
+      assert.ok(paths.includes('scripts/policy-check.mjs'));
+      const crlf = checkedOutWithCrlf(`sources-${name}`, config, paths);
+      assert.deepEqual(crlf, [], `checked out with CRLF: ${crlf.join(', ')}`);
+    },
+  );
+}
 
 test(
   "the API image's step makes a CRLF docker-entrypoint.sh runnable",

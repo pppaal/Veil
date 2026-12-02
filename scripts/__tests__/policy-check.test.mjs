@@ -211,6 +211,7 @@ test('container files without pinned LF line endings fail', () => {
   const DOCKERFILE = 'apps/api/Dockerfile';
   for (const attributes of [
     CLEAN_FIXTURE[ATTRIBUTES].replace('Caddyfile text eol=lf\n', ''),
+    CLEAN_FIXTURE[ATTRIBUTES].replace('*.conf text eol=lf\n', ''),
     CLEAN_FIXTURE[ATTRIBUTES].replace('.env*.example text eol=lf', '.env*.example text eol=crlf'),
     '* text=auto\n',
   ]) {

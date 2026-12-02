@@ -51,7 +51,15 @@ const RULES = {
 // Files read inside Linux containers. Git for Windows checks text out with
 // CRLF by default, and a CRLF shell script cannot even start there, so
 // .gitattributes must pin each of these patterns to eol=lf.
-const LF_PATTERNS = ['*.sh', 'Dockerfile', 'Caddyfile', '*.yml', '*.yaml', '.env*.example'];
+const LF_PATTERNS = [
+  '*.sh',
+  'Dockerfile',
+  'Caddyfile',
+  '*.yml',
+  '*.yaml',
+  '.env*.example',
+  '*.conf',
+];
 
 // Deployment files: every root docker-compose*.yml and everything under
 // infra/.
@@ -576,7 +584,7 @@ export const CLEAN_FIXTURE = {
     '',
   ].join('\n'),
   [GITATTRIBUTES]: [
-    '* text=auto',
+    '* text=auto eol=lf',
     ...LF_PATTERNS.map((pattern) => `${pattern} text eol=lf`),
     '',
   ].join('\n'),

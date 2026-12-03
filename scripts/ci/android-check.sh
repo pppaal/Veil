@@ -11,17 +11,23 @@
 #                            In: MODE, SIGNED, CERTIFICATE.
 #   android-check.sh bundle  play-bundle.yml and ci.yml's release check. The
 #                            bundle at apps/mobile/build/app/outputs/bundle/release/app-release.aab
-#                            must be signed by one key, the one in CERTIFICATE;
-#                            its version code must be GITHUB_RUN_NUMBER; it must
-#                            not be debuggable; it must be io.veil.mobile and
-#                            target an API level Google Play takes. Uses
-#                            jarsigner and keytool (bundles are signed like a
-#                            JAR, not with apksigner) and bundletool
-#                            (scripts/ci/bundletool.sh puts it on the PATH).
+#                            must be signed, every file in it, by one key, the
+#                            one in CERTIFICATE; its version code must be
+#                            GITHUB_RUN_NUMBER; it must not be debuggable; it
+#                            must be io.veil.mobile, target an API level
+#                            Google Play takes, and load on phones with 16 KB
+#                            memory pages. Uses jarsigner and keytool (bundles
+#                            are signed like a JAR, not with apksigner),
+#                            bundletool (scripts/ci/bundletool.sh puts it on
+#                            the PATH), unzip and readelf.
+#                            In: CERTIFICATE, GITHUB_RUN_NUMBER and KEY_NAME,
+#                            the key's name in the log ("beta key" unless
+#                            ci.yml's release check says "throwaway key").
 set -eo pipefail
 
 kind="${1:-}"
 CERTIFICATE="${CERTIFICATE:-}"
+KEY_NAME="${KEY_NAME:-beta key}"
 
 # The SHA-256 of the first signer's certificate, as lowercase hex.
 first_signer() {
@@ -75,21 +81,29 @@ check_bundle() {
     echo "::error::No certificate to compare the bundle's signer with; android-signing.sh bundle gives it."
     exit 1
   fi
-  # jarsigner exits 0 for an unsigned file too; only this line means every
-  # entry is signed and matches its signature.
-  verified=$(jarsigner -verify "$BUNDLE" 2> /dev/null || true)
+  # jarsigner exits 0 for an unsigned file too. "jar verified." means the
+  # signed entries match their signatures; it is printed even when some
+  # entries are not signed at all (a file added after signing), and only a
+  # warning below it says so. Both lines are read in English whatever the
+  # runner's locale. Not -strict: it also fails a self-signed key, and an
+  # upload key is self-signed.
+  verified=$(jarsigner -J-Duser.language=en -J-Duser.country=US -verify "$BUNDLE" 2> /dev/null || true)
   if ! grep -qx 'jar verified.' <<< "$verified"; then
     echo "::error::The bundle is not signed, or its signature does not match its contents."
+    exit 1
+  fi
+  if grep -q 'unsigned entries' <<< "$verified"; then
+    echo "::error::The bundle has files that are not signed: it was changed after it was signed."
     exit 1
   fi
   printed=$(keytool -printcert -jarfile "$BUNDLE" 2> /dev/null || true)
   signers=$(grep -c '^Signer #' <<< "$printed" || true)
   signer=$(first_signer 's/^[[:space:]]*SHA256: *//p' <<< "$printed")
   if [ "$signers" != 1 ] || [ "$signer" != "$CERTIFICATE" ]; then
-    echo "::error::The bundle is not signed with the beta key alone (bundle ${signer:-unknown}, ${signers:-0} signer(s); beta key ${CERTIFICATE}). Google Play would refuse it as an upload."
+    echo "::error::The bundle is not signed with the ${KEY_NAME} alone (bundle ${signer:-unknown}, ${signers:-0} signer(s); ${KEY_NAME} ${CERTIFICATE}). Google Play would refuse it as an upload."
     exit 1
   fi
-  echo "Signed by the beta key: ${signer}"
+  echo "Signed by the ${KEY_NAME}: ${signer}"
 
   if ! manifest=$(bundletool dump manifest --bundle "$BUNDLE" 2> /dev/null); then
     echo "::error::bundletool could not read the bundle's manifest."
@@ -119,10 +133,61 @@ check_bundle() {
     echo "::error::The bundle targets API level ${target:-unknown}; Google Play takes ${PLAY_MIN_TARGET_SDK} or higher. Set targetSdk in apps/mobile/android/app/build.gradle.kts."
     exit 1
   fi
+  check_page_size
   # For the Play listing's permission table (docs/launch/play-store-listing.md).
   echo "Permissions in the bundle's manifest:"
   grep -o '<uses-permission[^>]*android:name="[^"]*"' <<< "$manifest" \
     | sed 's/.*android:name=//' | sort -u || true
+}
+
+# 16 KB memory pages. Google Play takes no app update after 31 January 2027
+# whose native code cannot run on phones with 16 KB pages
+# (developer.android.com/guide/practices/page-sizes). Two things must hold:
+# the bundle asks Google Play to align its uncompressed native libraries to
+# 16 KB inside the APKs it makes (Android Gradle Plugin 8.5.1 and later write
+# PAGE_ALIGNMENT_16K), and every 64-bit library's LOAD segments are aligned
+# to 16 KB or more (NDK r28 and later; libflutter.so, libapp.so and the
+# sqlite3 package's prebuilt libsqlite3mc.so are). 32-bit libraries
+# (armeabi-v7a) are not loaded on such phones and are not checked.
+check_page_size() {
+  local config libs lib aligns align count=0
+  local unaligned=()
+  if ! config=$(bundletool dump config --bundle "$BUNDLE" 2> /dev/null); then
+    echo "::error::bundletool could not read the bundle's config."
+    exit 1
+  fi
+  if ! grep -Eq '"alignment": *"PAGE_ALIGNMENT_(16|64)K"' <<< "$config"; then
+    echo "::error::The bundle does not ask for 16 KB alignment of its native libraries (bundletool dump config shows no PAGE_ALIGNMENT_16K). Google Play takes no update without it from 1 February 2027. Android Gradle Plugin 8.5.1 or later writes it; check apps/mobile/android/settings.gradle.kts and that jniLibs.useLegacyPackaging is not set."
+    exit 1
+  fi
+  if ! command -v readelf > /dev/null; then
+    echo "::error::readelf (binutils) is not installed; it reads the native libraries' alignment."
+    exit 1
+  fi
+  libs=$(mktemp -d)
+  # unzip exits 11 when a pattern matches nothing; a bundle can lack one ABI.
+  unzip -q -o "$BUNDLE" 'base/lib/arm64-v8a/*.so' 'base/lib/x86_64/*.so' -d "$libs" 2> /dev/null || true
+  while IFS= read -r -d '' lib; do
+    count=$((count + 1))
+    # The last column of a LOAD line is its alignment, in hex.
+    aligns=$(readelf -lW "$lib" 2> /dev/null | awk '$1 == "LOAD" { print $NF }')
+    if [ -z "$aligns" ]; then
+      unaligned+=("${lib#"$libs"/base/lib/} (not readable)")
+      continue
+    fi
+    for align in $aligns; do
+      if ! [[ "$align" =~ ^0x[0-9a-fA-F]+$ ]] || ((align < 0x4000)); then
+        unaligned+=("${lib#"$libs"/base/lib/}")
+        break
+      fi
+    done
+  done < <(find "$libs" -type f -name '*.so' -print0 | sort -z)
+  rm -rf "$libs"
+  if [ "${#unaligned[@]}" -gt 0 ]; then
+    echo "::error::Not aligned to 16 KB pages: ${unaligned[*]}. Google Play takes no update with them from 1 February 2027. Rebuild with NDK r28 or later, or update the plugin that ships the library."
+    exit 1
+  fi
+  echo "16 KB pages: the bundle asks for 16 KB alignment, and its ${count} 64-bit native libraries are aligned to 16 KB or more."
 }
 
 case "$kind" in

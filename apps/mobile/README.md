@@ -514,8 +514,8 @@ The Google Play bundle is built by GitHub, not on a laptop:
 variables `VEIL_BETA_API_BASE_URL` and `VEIL_BETA_REALTIME_URL`, and
 `VEIL_TLS_PINS` from `VEIL_BETA_TLS_PINS`; signs it with the beta key, which
 is the app's upload key on Google Play; and checks the result (signer,
-version code, not debuggable, target API level) before keeping it as a
-download. It sets no `VEIL_OBJECT_STORAGE_HOSTS` or
+version code, not debuggable, target API level, native libraries that load
+on phones with 16 KB memory pages) before keeping it as a download. It sets no `VEIL_OBJECT_STORAGE_HOSTS` or
 `VEIL_OBJECT_STORAGE_PINS`, so encrypted photo and file uploads and
 downloads may use any https host the server names, checked against the
 phone's trust store. The

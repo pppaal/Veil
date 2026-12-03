@@ -15,7 +15,9 @@
 # In: MODE and SERVER (from android-target.sh), EVENT (github.event_name) and
 # the secrets VEIL_BETA_KEYSTORE_BASE64, VEIL_BETA_KEYSTORE_PASSWORD,
 # VEIL_BETA_KEY_ALIAS and VEIL_BETA_KEY_PASSWORD as KEYSTORE_BASE64,
-# KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Out ($GITHUB_OUTPUT):
+# KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. KEY_NAME is the key's name
+# in the log: "beta key" unless ci.yml's release check, which signs with a
+# key made on its runner, says "throwaway key". Out ($GITHUB_OUTPUT):
 # artifact, signed (true or false) and, when signed, certificate.
 #
 # The secrets reach this script through env only. It never echoes them and
@@ -40,6 +42,7 @@ KEYSTORE_BASE64="${KEYSTORE_BASE64:-}"
 KEYSTORE_PASSWORD="${KEYSTORE_PASSWORD:-}"
 KEY_ALIAS="${KEY_ALIAS:-}"
 KEY_PASSWORD="${KEY_PASSWORD:-}"
+KEY_NAME="${KEY_NAME:-beta key}"
 
 if [ "$kind" = apk ]; then
   if [ "$MODE" != profile ]; then
@@ -107,7 +110,7 @@ fi
 # print it; android-check.sh compares the built app's signer with it.
 certificate=$(keytool -exportcert -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
   -alias "$KEY_ALIAS" 2> /dev/null | sha256sum | cut -d' ' -f1)
-echo "Beta key certificate SHA-256: ${certificate}"
+echo "${KEY_NAME^} certificate SHA-256: ${certificate}"
 echo "certificate=${certificate}" >> "$GITHUB_OUTPUT"
 # Properties files treat a backslash as an escape.
 escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
@@ -117,6 +120,6 @@ escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
   printf 'keyAlias=%s\n' "$(escape "$KEY_ALIAS")"
   printf 'keyPassword=%s\n' "$(escape "$KEY_PASSWORD")"
 } > apps/mobile/android/keystore.properties
-echo "Signed with the beta key; version code ${GITHUB_RUN_NUMBER}."
+echo "Signed with the ${KEY_NAME}; version code ${GITHUB_RUN_NUMBER}."
 echo "artifact=${artifact}" >> "$GITHUB_OUTPUT"
 echo "signed=true" >> "$GITHUB_OUTPUT"

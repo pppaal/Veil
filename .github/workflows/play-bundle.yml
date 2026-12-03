@@ -105,9 +105,11 @@ jobs:
           TLS_PINS: ${{ steps.target.outputs.pins }}
         run: bash scripts/ci/android-build.sh bundle
 
-      # Reads the built bundle itself: signed by the beta key alone, version
-      # code = run number, not debuggable, package io.veil.mobile, a target
-      # API level Google Play takes. Any miss stops the run before upload.
+      # Reads the built bundle itself: every file signed by the beta key
+      # alone, version code = run number, not debuggable, package
+      # io.veil.mobile, a target API level Google Play takes, native
+      # libraries that load on phones with 16 KB memory pages. Any miss stops
+      # the run before upload.
       - name: Check the bundle
         env:
           CERTIFICATE: ${{ steps.signing.outputs.certificate }}

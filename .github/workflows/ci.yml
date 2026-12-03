@@ -283,8 +283,8 @@ jobs:
     # placeholder server (veil.example.com), a pin that matches no key, and a
     # keystore made on this runner for this run. No repository variable or
     # secret reaches it. The bundle is checked like a real one (signer,
-    # version code, not debuggable, target API level) and then left on the
-    # runner: nothing is uploaded. It runs beside the other jobs, so it adds
+    # version code, not debuggable, target API level, 16 KB pages) and then
+    # left on the runner: nothing is uploaded. It runs beside the other jobs, so it adds
     # no wall time, on pull requests, manual runs and main, the branch Play
     # bundles are normally built from.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
@@ -295,6 +295,9 @@ jobs:
       REALTIME_URL: https://veil.example.com
       # 32 zero bytes: the shape of a real pin, matching no server's key.
       TLS_PINS: spki:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      # What the scripts call the signing key in this job's log; elsewhere
+      # it is the beta key.
+      KEY_NAME: throwaway key
 
     steps:
       - name: Checkout

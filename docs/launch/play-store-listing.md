@@ -46,7 +46,7 @@ Veil runs on one phone at a time. Moving to a new phone moves your handle to it 
 
 No ads, no tracking and no third-party analytics. The code is open source.
 
-Privacy policy: https://pppaal.github.io/Veil/
+Privacy policy: https://pppaal.github.io/Veil/#en
 Contact: privacy@veil.app
 
 Not in the mobile build, so not in this listing: view-once messages, calls
@@ -207,6 +207,13 @@ review team.
 - [ ] Target API level meets Play's current requirement (36 for new apps
       and updates since 31 August 2026; the `play-bundle` workflow stops a
       bundle that targets less)
+- [ ] 64-bit native libraries run on phones with 16 KB memory pages (Play
+      refuses updates without it from 1 February 2027; the `play-bundle`
+      workflow stops a bundle that fails)
+- [ ] Advertising ID declared: No (no ads, no AD_ID permission)
+- [ ] Target audience 18 and over (or 16–17 and 18 and over), never 13–15
+      or younger: the privacy policy says the service is not for anyone
+      under 14
 - [ ] All permissions declared are actually used; nothing extra
 - [ ] Store listing copy reviewed by legal
 - [ ] Release track notes filed in `docs/launch/release-notes/`

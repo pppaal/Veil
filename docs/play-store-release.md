@@ -85,8 +85,9 @@ You can go on with steps 2 to 4 while Google checks your identity.
 1. Set up the server as [vps-beta.md](vps-beta.md) says. It runs all the
    time, has a domain name, and keeps the same TLS key.
 2. Get the server's pin as
-   [vps-beta.md](vps-beta.md#get-the-tls-pin) says. It is one line that
-   starts with `spki:` and ends with `=`.
+   [vps-beta.md](vps-beta.md#get-the-tls-pin) says. The pin is `spki:`
+   followed by the 44 characters the pin command prints (the last one is
+   `=`).
 3. On GitHub, open the repository's **Settings > Secrets and variables >
    Actions**, then the **Variables** tab, and set three repository
    variables:
@@ -95,7 +96,7 @@ You can go on with steps 2 to 4 while Google checks your identity.
    | --- | --- |
    | `VEIL_BETA_API_BASE_URL` | `https://veil.example.com/v1` |
    | `VEIL_BETA_REALTIME_URL` | `https://veil.example.com` |
-   | `VEIL_BETA_TLS_PINS` | the pin, `spki:` and all |
+   | `VEIL_BETA_TLS_PINS` | `spki:` and the 44 characters, with no spaces |
 
    If the first two already point at your PC's tunnel from the beta guide,
    change them to the server. No slash at the end of either.
@@ -147,9 +148,10 @@ upload in step 5. It can never change afterwards.
 1. On GitHub, go to **Actions > play-bundle > Run workflow**, pick the branch
    `main` and press **Run workflow**.
 2. Wait for the run to finish (15 to 25 minutes). A green tick means the
-   bundle was built, signed with the beta key and checked: signed by that key
-   alone, not debuggable, a version code Google Play has not seen, and an API
-   level Google Play takes.
+   bundle was built, signed with the beta key and checked: every file signed
+   by that key alone, not debuggable, the version code is this run's number,
+   an API level Google Play takes, and native code that runs on phones with
+   16 KB memory pages.
 3. At the bottom of the run page, under **Artifacts**, download
    `veil-play-bundle-veil.example.com` (you must be signed in to GitHub; it
    is kept for 14 days). It is a zip. Unzip it to get `app-release.aab`. That
@@ -162,10 +164,11 @@ fix:
 | --- | --- |
 | `Set both VEIL_BETA_API_BASE_URL and VEIL_BETA_REALTIME_URL` | Set the two variables from step 2. |
 | `Set VEIL_BETA_TLS_PINS` | Set the pin from step 2. |
-| `VEIL_BETA_TLS_PINS: pin …` | Copy the pin again, the whole line. |
+| `VEIL_BETA_TLS_PINS: pin …` | Set it again: `spki:` followed by the 44 characters the pin command prints. |
 | `A TLS pin cannot work with a trycloudflare.com address` | Point the two address variables at your server. |
 | `The Play bundle is signed with the beta key` | Add the three secrets from the beta guide. |
 | `The beta keystore did not open` | Paste the password again, and check the alias is `veil-beta`. |
+| `Not aligned to 16 KB pages` or `The bundle does not ask for 16 KB alignment` | A part of the app does not run on newer phones, and from 1 February 2027 Google Play refuses an update with it ([Google's page on 16 KB pages](https://developer.android.com/guide/practices/page-sizes)). A developer has to update that part; the error names the file. |
 
 Each new run gets a new number, and that number is the version code Google
 Play sees. Google Play refuses a version code it has had before, so for every
@@ -234,6 +237,9 @@ content**):
   [privacy-policy-hosting.md](privacy-policy-hosting.md); `#en` opens the
   English text). Open it once in a browser to check that it loads.
 - **Ads:** No, the app has no ads.
+- **Advertising ID:** No. Veil has no ads and does not read the advertising
+  ID. Google asks this of every app that targets Android 13 or later
+  ([Google's page on the advertising ID](https://support.google.com/googleplay/android-developer/answer/6048248)).
 - **App access:** Veil has no login. Anyone can sign up in the app with a
   new handle, and needs no password, phone number or email. If Play Console
   asks for instructions, paste:
@@ -250,9 +256,10 @@ content**):
   section of [play-store-listing.md](launch/play-store-listing.md) says:
   users can talk to each other and share photos, and messages are encrypted
   so you cannot read them.
-- **Target audience and content:** choose **18 and over** unless you mean the
-  app for teenagers too. Never choose an age under 13: Veil is not made for
-  children.
+- **Target audience and content:** choose **18 and over** (or **16–17** and
+  **18 and over**). Never choose **13–15** or a younger group: the privacy
+  policy (section 8) says Veil is not for anyone under 14, and the 13–15
+  group includes 13-year-olds.
 - **Data safety:** copy the answers from
   [store/play/data-safety-answers.md](../store/play/data-safety-answers.md)
   row by row. Do not answer from memory, and do not make any answer look
@@ -261,8 +268,10 @@ content**):
   ([Google's page on account deletion](https://support.google.com/googleplay/android-developer/answer/13327111)):
   give the privacy policy address. Its section 5 says how to delete an
   account. Google wants that page to offer a way to ask without the app as
-  well, such as an email address, so check that the email address on the
-  page reaches you.
+  well; the page gives the email address `privacy@veil.app` for that. If
+  that address does not reach you, have it changed everywhere it appears in
+  `site/index.html` (sections 5 and 9 and the footer) to an address you
+  read, and check the page again, before you submit the form.
 - **Government apps, financial features, health, news:** No.
 
 ## 7. Closed testing: 12 testers, 14 days (Play Console)

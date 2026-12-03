@@ -10,7 +10,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -19,11 +27,14 @@ import { flutterArgs, repoRoot, runJob, stubTools, workflowJob } from './workflo
 const scratch = mkdtempSync(join(tmpdir(), 'veil-play-bundle-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const has = (tool) => spawnSync(tool, ['-help'], { stdio: 'ignore' }).status === 0;
+const has = (tool, flag = '-help') => spawnSync(tool, [flag], { stdio: 'ignore' }).status === 0;
 const hasKeytool = has('keytool');
-const hasJarsigner = hasKeytool && has('jarsigner') && has('zip') && has('unzip');
+const hasJarsigner =
+  hasKeytool && has('jarsigner') && has('zip') && has('unzip') && has('readelf', '--version');
 const keytoolOnly = { skip: !hasKeytool && 'keytool is not installed' };
-const jarsignerOnly = { skip: !hasJarsigner && 'jarsigner, zip or unzip is not installed' };
+const jarsignerOnly = {
+  skip: !hasJarsigner && 'jarsigner, zip, unzip or readelf is not installed',
+};
 
 const PASSWORD = 'b6e1d4c0f2a3b5c7d9e1f0a2b4c6d8e0f1a3b5c7d9e2f4a6';
 const ALIAS = 'veil-beta';
@@ -277,6 +288,12 @@ test(
     ]);
     assert.match(run.log, new RegExp(`Signed by the beta key: ${keystores.beta.certificate}`));
     assert.match(run.log, /Package io\.veil\.mobile, version code 42, target API level 36\./);
+    // arm64-v8a and x86_64; the armeabi-v7a library, aligned to 4 KB, is
+    // 32-bit and not loaded on phones with 16 KB pages.
+    assert.match(
+      run.log,
+      /16 KB pages: the bundle asks for 16 KB alignment, and its 2 64-bit native libraries are aligned to 16 KB or more\./,
+    );
     assert.ok(existsSync(join(run.workspace, BUNDLE)));
 
     // The upload step takes that file under the name the signing step gave.
@@ -313,6 +330,26 @@ for (const [label, fake, message] of [
     { FAKE_PACKAGE: 'io.veil.other' },
     /::error::The bundle's package is io\.veil\.other, not io\.veil\.mobile\./,
   ],
+  [
+    'a bundle that asks for 4 KB alignment of its native libraries',
+    { FAKE_PAGE_ALIGNMENT: 'PAGE_ALIGNMENT_4K' },
+    /::error::The bundle does not ask for 16 KB alignment of its native libraries/,
+  ],
+  [
+    'a bundle that asks for no alignment of its native libraries',
+    { FAKE_PAGE_ALIGNMENT: 'none' },
+    /::error::The bundle does not ask for 16 KB alignment of its native libraries/,
+  ],
+  [
+    'a bundle with an arm64-v8a library aligned to 4 KB',
+    { FAKE_UNALIGNED_LIB: 'arm64-v8a' },
+    /::error::Not aligned to 16 KB pages: arm64-v8a\/libsqlite3mc\.so\. /,
+  ],
+  [
+    'a bundle with an x86_64 library aligned to 4 KB',
+    { FAKE_UNALIGNED_LIB: 'x86_64' },
+    /::error::Not aligned to 16 KB pages: x86_64\/libsqlite3mc\.so\. /,
+  ],
 ]) {
   test(`the check stops ${label}`, jarsignerOnly, () => {
     const extra = { ...fake };
@@ -327,16 +364,34 @@ for (const [label, fake, message] of [
   });
 }
 
-test('the check stops a bundle changed after it was signed', jarsignerOnly, () => {
+test('the check takes a bundle that asks for 64 KB alignment', jarsignerOnly, () => {
+  const run = playBundle(ALL, {
+    vars: VARS,
+    secrets: SECRETS(),
+    ...withStubs({ FAKE_PAGE_ALIGNMENT: 'PAGE_ALIGNMENT_64K' }),
+  });
+  assert.equal(run.status, 0, run.log);
+});
+
+test('a 32-bit library aligned to 4 KB does not stop the check', jarsignerOnly, () => {
+  const run = playBundle(ALL, {
+    vars: VARS,
+    secrets: SECRETS(),
+    ...withStubs({ FAKE_UNALIGNED_LIB: 'armeabi-v7a' }),
+  });
+  assert.equal(run.status, 0, run.log);
+});
+
+// Builds and signs a good bundle, lets `change` edit its files (unzipped in a
+// directory) and zips back the paths it returns, then runs the check alone.
+function checkChangedBundle(change) {
   const run = playBundle(ALL.slice(0, 3), { vars: VARS, secrets: SECRETS(), ...withStubs() });
   assert.equal(run.status, 0, run.log);
   const bundle = join(run.workspace, BUNDLE);
   const work = mkdtempSync(join(scratch, 'tamper-'));
   execFileSync('unzip', ['-q', bundle, '-d', work]);
-  const manifest = join(work, 'base/manifest/AndroidManifest.xml');
-  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('Veil', 'Veli'));
-  execFileSync('zip', ['-q', bundle, 'base/manifest/AndroidManifest.xml'], { cwd: work });
-  const check = spawnSync('bash', ['scripts/ci/android-check.sh', 'bundle'], {
+  execFileSync('zip', ['-q', bundle, ...change(work)], { cwd: work });
+  return spawnSync('bash', ['scripts/ci/android-check.sh', 'bundle'], {
     cwd: run.workspace,
     encoding: 'utf8',
     env: {
@@ -345,8 +400,32 @@ test('the check stops a bundle changed after it was signed', jarsignerOnly, () =
       CERTIFICATE: keystores.beta.certificate,
     },
   });
+}
+
+test('the check stops a bundle changed after it was signed', jarsignerOnly, () => {
+  const check = checkChangedBundle((work) => {
+    const manifest = join(work, 'base/manifest/AndroidManifest.xml');
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('Veil', 'Veli'));
+    return ['base/manifest/AndroidManifest.xml'];
+  });
   assert.equal(check.status, 1, check.stdout);
   assert.match(check.stdout, /::error::The bundle is not signed, or its signature does not match/);
+});
+
+// jarsigner still prints "jar verified." for a signed bundle that has a file
+// added after signing; only a warning below it says some entries are not
+// signed.
+test('the check stops a bundle with a file added after it was signed', jarsignerOnly, () => {
+  const check = checkChangedBundle((work) => {
+    mkdirSync(join(work, 'base/assets'), { recursive: true });
+    writeFileSync(join(work, 'base/assets/added.txt'), 'added after signing\n');
+    return ['base/assets/added.txt'];
+  });
+  assert.equal(check.status, 1, check.stdout);
+  assert.match(
+    check.stdout,
+    /::error::The bundle has files that are not signed: it was changed after it was signed\./,
+  );
 });
 
 // --- Pull requests ----------------------------------------------------------
@@ -382,7 +461,11 @@ test(
     assert.deepEqual(args.slice(0, 4), ['build', 'appbundle', '--release', '--build-number=42']);
     assert.ok(args.includes(`--dart-define=VEIL_API_BASE_URL=${API}`));
     assert.ok(args.some((arg) => arg.startsWith('--dart-define=VEIL_TLS_PINS=spki:')));
-    assert.match(run.log, /Signed by the beta key: [0-9a-f]{64}/);
+    // The log names the key it signed with; this job never sees the beta key.
+    assert.match(run.log, /Throwaway key certificate SHA-256: [0-9a-f]{64}/);
+    assert.match(run.log, /Signed with the throwaway key; version code 42\./);
+    assert.match(run.log, /Signed by the throwaway key: [0-9a-f]{64}/);
+    assert.ok(!/beta key/i.test(run.log), run.log);
   },
 );
 

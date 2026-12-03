@@ -79,7 +79,8 @@ We're explicitly **not** asking you to review:
 - iOS/Android packaging (separate)
 - The call-signalling relay (`apps/api/src/modules/calls`); neither
   app places calls
-- TLS / network transport (handled by Caddy + Cloudflare)
+- TLS / network transport (Caddy on a rented server, or a Cloudflare
+  Tunnel from a PC)
 - HR/business processes (this is engineering review)
 
 ## Deliverables we'd like

@@ -36,11 +36,15 @@ How it works, as OTF describes it:
 - OTF matches the project with one of its partner firms. The form asks for a
   preferred firm, but a match is not guaranteed.
 - The firm scopes the work and OTF approves it before it starts.
-- The form estimates about 80 hours of work per engagement, spread over
-  about four months from scoping to the final report. Your technical contact
-  must be available to the firm during that time.
+- No OTF page this check could reach says how big an engagement is or how
+  long it takes. A search summary said the form gives an estimate in hours
+  and months, but no OTF page confirmed it, so read it on the live form or
+  ask OTF. Your technical contact must be available to the firm for the
+  whole engagement.
 - Findings are published after a responsible disclosure period, so you can
   fix what the audit finds first. Veil plans to publish its report anyway.
+- Questions, or the form is closed: OTF's guidebook names
+  security_lab@opentech.fund as the Security Lab's contact address.
 
 **The Internet Freedom Fund (IFF) is a different program.** It pays for
 project work, not only audits, and starts with a concept note. OTF says it
@@ -57,7 +61,7 @@ Section 3 has material for a concept note.
 | Relevant to internet freedom. OTF's mission is people facing repressive surveillance, censorship or other digital repression. | The design fits (no phone number, no message text on the server, no backup). The gap: no users in such places today, and the interface is English only. Section 2 says so plainly. |
 | Applicant 18 or older. | [Confirm.] |
 | OTF cannot support applicants in countries under US trade restrictions or export sanctions (OFAC). | [Country]: check it is not on the OFAC list. |
-| A technical contact who can work with the firm. | [Your name], about 80 hours of firm time over about four months. |
+| A technical contact who can work with the firm. | [Your name], for the whole engagement (length: see the live form). |
 
 **Length limits:** none found in the pages that could be read. Keep each
 answer short; the answers below are.
@@ -85,8 +89,9 @@ Veil
 
 [Your name]
 
-Note: the form is reported to accept a pseudonym. Use the name you will sign
-emails with.
+Note: use the name you will sign emails with. No OTF page this check could
+reach says whether a name other than your legal name is accepted; if you want
+to use one, ask security_lab@opentech.fund before you apply.
 
 ### Email
 
@@ -148,10 +153,10 @@ as possible:
 
 People at risk are also targeted by impersonation: an account that claims
 to be a family member on a new phone, or a handle one letter off a contact's.
-Veil holds chats from unknown accounts as message requests (no read
-receipts, typing indicators or automatic downloads until accepted) and warns
-about look-alike handles and common scam messages, without sending anything
-to the server.
+The Android app holds chats from unknown accounts as message requests (no
+read receipts, typing indicators or automatic downloads until accepted) and
+warns about look-alike handles and common scam messages, without sending
+anything to the server.
 
 None of this can be offered to people at risk until someone independent has
 checked the encryption. That check is what we are asking for. The code is
@@ -195,15 +200,22 @@ In priority order, with the code for each.
    (`apps/api/src/modules/auth`, `apps/api/src/modules/device-transfer`).
 6. **Message routing on the server** (`apps/api/src/modules/messages`).
 
-If the engagement is about 80 hours, we suggest starting with items 1 and 2
-and letting the firm tell us what else fits.
+If the engagement cannot cover all six, we suggest starting with items 1 and
+2 and letting the firm tell us what else fits.
 
-Not in scope: app store packaging, TLS between the apps and the server, and
-the sealed-sender design, which is being revised and is not implemented.
+Not in scope for this request: app store packaging, TLS between the apps and
+the server, the call-signalling relay on the server (neither app places
+calls), and the sealed-sender design, which is being revised and is not
+implemented. The request for quotes we send to paid audit firms adds a
+spec-only review of that sealed-sender revision as a seventh item; this
+request leaves it out.
 
-The full list of documents and code paths in scope is in
-`scripts/audit-scope.mjs`. `pnpm audit:handoff` builds a bundle with all of
-them for the firm, and
+The documents and code paths handed to the firm are listed in
+`scripts/audit-scope.mjs`. That list also carries background documents
+outside the six items, such as the sealed-sender design and a superseded
+envelope spec that was never implemented. `pnpm audit:handoff` builds a
+bundle that copies those documents and lists the code paths, which the firm
+reviews in a clone of the repository at the audit commit.
 [external-security-review-packet.md](external-security-review-packet.md)
 lists the questions the review should answer.
 
@@ -282,10 +294,10 @@ Use these if the form, OTF staff or a later IFF concept note ask for more.
   without a test or check behind it.
 - Android test builds come from GitHub Actions and can be signed with the
   maintainer's beta key ([android-beta-today.md](android-beta-today.md)).
-  Guides for running a test server on a VPS
-  ([vps-beta.md](vps-beta.md)) and for a Google Play release
-  ([play-store-release.md](play-store-release.md)) are being added. Every
-  such server runs in development mode until the audit.
+  There are guides for running a test server on a rented server
+  ([vps-beta.md](vps-beta.md)) and for putting the app on Google Play
+  ([play-store-release.md](play-store-release.md)). Every such server runs
+  in development (test) mode until the audit.
 
 ### What is not done
 
@@ -311,6 +323,11 @@ server.
 Today Veil is a private test with [number] testers the maintainer invited.
 It has no public users.
 
+Note: the Google Play guide ends with a public release after a closed test.
+If Veil is already public on Google Play when you submit, change this
+paragraph, the first risk below and the sentence about invited testers at
+the end of the project description in section 2 to say so.
+
 [Add who you actually know needs this, and where. Do not name people or
 organizations without their consent.]
 
@@ -327,10 +344,10 @@ send it.
 
 ### Risks
 
-- **People trusting unaudited encryption.** Veil is offered only to invited
-  testers, the guides and the app's Security screen say the encryption is
-  not audited, and a production server refuses to boot without an attested
-  audit report.
+- **People trusting unaudited encryption.** Today Veil reaches only testers
+  the maintainer invites. The guides and the app's Security screen say the
+  encryption is not audited, the store listing must not say it is, and a
+  production server refuses to boot without an attested audit report.
 - **The audit finds serious problems.** That is the point of asking. Fixing
   them takes the maintainer's time: [hours per week available].
 - **Metadata.** The server sees who is in which conversation, who sent each
@@ -359,12 +376,13 @@ send it.
   and tag it ([tag]).
 - In parallel: ask firms for quotes for a paid audit
   ([audit-rfp-email-en.md](audit-rfp-email-en.md)).
-- If OTF accepts: scoping with the matched firm, then about four months to
-  the final report (OTF's estimate).
+- If OTF accepts: OTF matches a firm, the firm scopes the work, OTF
+  approves it, and the audit runs. [Time to the final report, from the live
+  form or from OTF.]
 - After the report: fix findings, have the firm check the fixes, publish the
   report after the disclosure period.
-- Only after that: set the production attestation and open Veil to people
-  outside the test.
+- Only after that: set the production attestation, so Veil servers can run
+  in production mode.
 
 ---
 
@@ -372,22 +390,25 @@ send it.
 
 1. **Read the current pages.** Open <https://www.opentech.fund/labs/security-lab/>
    and check that the Security Lab is open and the eligibility rules have not
-   changed. Check for any notice that OTF has paused applications.
+   changed. Check for any notice that OTF has paused applications. If the
+   form is closed or a rule is unclear, write to the Security Lab's contact
+   address, security_lab@opentech.fund, before you do anything else.
 2. **Freeze the audit commit.** Pick a commit with a green CI run on `main`,
    tag it, and put its SHA and tag in every [commit SHA] and [tag] above.
 3. **Build the bundle.** Run `pnpm audit:handoff` at that commit. It writes
    `artifacts/veil-audit-handoff-<sha>.tar.gz` with the docs, the review
    manifest and the findings template. Keep it ready for the firm; the form
    only needs links.
-4. **Fill every placeholder** in section 2 ([Your name], [Contact email],
-   [Country], [hours per week], and the rest), and check none is left
-   before you paste. Remove every "Note:" line.
+4. **Fill every placeholder** in sections 2 and 3 ([Your name], [Contact
+   email], [Country], [hours per week], [number], [Date], and the rest), and
+   check none is left before you paste. Do the two checks in the section 1
+   table (age and country). Remove every "Note:" line.
 5. **Apply** at <https://apply.opentech.fund/security-lab/>. Answer "my own
    project". Paste each answer into the matching box.
 6. **Prepare for the engagement.** The technical contact must be able to
-   answer the firm's questions and give it about 80 hours of work over about
-   four months. Have the repository public (or give the firm access) at the
-   tagged commit.
+   answer the firm's questions for the whole engagement; read on the live
+   form how long OTF expects it to take. Have the repository public (or give
+   the firm access) at the tagged commit.
 7. **What happens next.** OTF reviews the request. If it accepts, OTF
    matches a partner firm, the firm scopes the work, OTF approves it, and the
    audit runs. Record each finding in
@@ -413,7 +434,7 @@ opened when this draft was written.
 - Security Lab page: <https://www.opentech.fund/labs/security-lab/>
 - Security Lab application form: <https://apply.opentech.fund/security-lab/>
 - Applicant guidebook, Security Lab (eligibility, publication after
-  disclosure):
+  disclosure, the security_lab@opentech.fund contact):
   <https://docs.opentech.fund/otf-application-guidebook/our-labs/security-lab>
 - Security Lab request for proposals (firms scope the work, OTF approves):
   <https://www.opentech.fund/news/request-for-proposals-security-lab/>

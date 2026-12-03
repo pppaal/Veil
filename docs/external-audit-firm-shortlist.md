@@ -8,10 +8,11 @@ the list of firms and programs the owner can contact for that audit.
 > Prices are rough guesses from 2026-04, not quotes. Each firm prices only
 > after an NDA and a look at the scope. The scope a firm proposes may be wider
 > than ours. Before you send an RFP, build the handoff bundle with
-> `pnpm audit:handoff`: it holds every document and code path in
+> `pnpm audit:handoff`: it copies every document listed in
 > `scripts/audit-scope.mjs`, including
 > `docs/external-security-review-packet.md` and
-> `docs/crypto-envelope-spec.md` (protocol v2, normative).
+> `docs/crypto-envelope-spec.md` (protocol v2, normative), and lists the
+> code paths, which the firm reviews in a clone at the pinned commit.
 >
 > Contact addresses are left out on purpose: use the contact or RFP form on
 > each firm's site, so a changed address cannot send the request astray.
@@ -76,6 +77,18 @@ the list of firms and programs the owner can contact for that audit.
 - Rough cost: €50K-€120K
 - Contact: the contact form on its site
 
+### 7ASecurity
+
+- Site: 7asecurity.com
+- Notes: one of the firms OTF's Security Lab works with today. Publishes the
+  reports of the audits OTF pays for, for example Ouinet
+  ([report post, 2026](https://7asecurity.com/blog/2026/05/ouinet-audit-7asecurity/)),
+  as a penetration test plus a source-code review.
+- Rough cost: no estimate; ask for a quote.
+- Contact: the contact form on its site
+- Our view: if OTF accepts Veil, it may be the firm OTF matches. For a paid
+  audit, it is used to open-source internet freedom projects.
+
 ## Tier 3: Korea (only for a launch in Korea)
 
 The app is English only, so this tier matters only if the owner decides to
@@ -103,9 +116,9 @@ launch in Korea.
 - What it does: pays partner firms for security audits of open-source
   projects that matter for internet freedom, including projects OTF does not
   otherwise fund. OTF matches the project with a firm; you can name a
-  preference, but a match is not guaranteed. The form estimates about 80
-  hours of work over about four months from scoping to the final report.
-  Findings are published after a responsible disclosure period.
+  preference, but a match is not guaranteed. How long an engagement takes is
+  not on any OTF page we could reach; read it on the live form. Findings are
+  published after a responsible disclosure period.
 - Cost: $0 to the project if accepted.
 - Apply: the Security Lab form at apply.opentech.fund/security-lab. OTF
   publishes no answer time for it. (The Internet Freedom Fund is a separate

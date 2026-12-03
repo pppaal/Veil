@@ -28,6 +28,7 @@ of the API; a header the edge does not overwrite is attacker-controlled.
 | --- | --- | --- |
 | API reachable directly (local dev) | `socket` (default) | Forwarding headers are ignored. |
 | Behind Caddy (`docker-compose.prod.yml`) | `x-forwarded-for` | Caddy drops `CF-Connecting-IP` and overwrites `X-Forwarded-For` with the real peer. `VEIL_TRUSTED_PROXY_HOPS` (default `1`) must equal the number of proxies in front of the API. |
+| Beta on a VPS behind Caddy (`docker-compose.demo.yml --profile caddy`, see `vps-beta.md`) | `x-forwarded-for` | Same as production: Caddy overwrites `X-Forwarded-For` with the real peer, The compose file sets `VEIL_TRUSTED_PROXY_HOPS` to `1`, and `infra/caddy/beta/start.sh` refuses to start Caddy unless `VEIL_CLIENT_IP_SOURCE` is `x-forwarded-for` and the API port is bound to `127.0.0.1`. |
 | Cloudflare Tunnel straight to the API (`docker-compose.demo.yml --profile tunnel`) | `cf-connecting-ip` | Every request arrives from `cloudflared`, so the socket address is useless. The header is used only when it is a single well-formed IP. Never expose the API port directly in this mode: start the stack with `VEIL_API_BIND_ADDRESS=127.0.0.1` so the host port is loopback-only (cloudflared uses the compose network). |
 
 `VEIL_TRUST_PROXY` was removed; a deployment that still sets it fails boot

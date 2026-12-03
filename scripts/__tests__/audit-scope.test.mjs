@@ -150,3 +150,33 @@ test('the outward audit documents no longer describe the pre-v2 crypto', () => {
     assert.ok(existsSync(join(repoRoot, path)), path);
   }
 });
+
+// The documents the owner sends to OTF and to audit firms: English only, no
+// named person's address, and only programs OTF runs.
+const ORGANIZATION_EMAIL = /^(?:security_lab@opentech\.fund|[\w.+-]+@veil\.example)$/;
+
+test('the audit outreach documents are English, name real OTF programs and hold no personal contacts', () => {
+  const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
+  const docs = {
+    otf: read('docs/otf-application-template.md'),
+    rfp: read('docs/audit-rfp-email-en.md'),
+    shortlist: read('docs/external-audit-firm-shortlist.md'),
+  };
+  for (const [name, text] of Object.entries(docs)) {
+    assert.doesNotMatch(text, /[\uac00-\ud7a3]/, `${name} is English only`);
+    const emails = [...text.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)].map((m) => m[0]);
+    assert.deepEqual(
+      emails.filter((email) => !ORGANIZATION_EMAIL.test(email)),
+      [],
+      `${name} names no personal email address`,
+    );
+    assert.doesNotMatch(text, /Surveillance Self-Defense Fund/, `${name}: OTF has no such fund`);
+  }
+  assert.match(docs.otf, /Security Lab/);
+  assert.match(docs.otf, /apply\.opentech\.fund\/security-lab/);
+  for (const placeholder of ['[Your name]', '[Contact email]', '[Country]']) {
+    assert.ok(docs.otf.includes(placeholder), placeholder);
+  }
+  assert.match(docs.otf, /audit-rfp-email-en\.md/);
+  assert.match(docs.otf, /scripts\/audit-scope\.mjs/);
+});

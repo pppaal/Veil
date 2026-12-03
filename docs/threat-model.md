@@ -205,5 +205,5 @@ Limits that stay in this version:
 - sender metadata and the conversation membership graph are visible to the server in plaintext; sealed sender is under revision because the current design does not hide the sender (`sealed-sender-design.md`)
 - group and channel names and descriptions are still stored in plaintext until encrypted group metadata ships, and device labels until encrypted profiles ship (allowlisted in `scripts/schema-privacy-check.mjs`)
 - the attachment presigned MinIO/S3 flow (server-side ticketing, strict 64-hex sha256 integrity validation, size caps, rate limits) is implemented; residual risk is that the object-storage deployment configuration (bucket policy, credential rotation) is environment-specific and the flow has not been externally pentested
-- mobile local database encryption-at-rest is prepared conceptually but not finalized
+- the mobile local database is encrypted at rest (SQLite Multiple Ciphers, with a key held in the platform's secure storage; see `mobile-device-security.md`), but this has not been externally audited
 - transport/session hardening still needs production infrastructure work

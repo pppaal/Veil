@@ -1,7 +1,7 @@
 # Hosting the privacy policy (GitHub Pages)
 
 Google Play and the App Store both require a **publicly reachable privacy
-policy URL**. The bilingual (KO/EN) policy lives in [`site/index.html`](../site/index.html)
+policy URL**. The policy (English, with a Korean copy) lives in [`site/index.html`](../site/index.html)
 and is published with the [`.github/workflows/pages.yml`](../.github/workflows/pages.yml)
 workflow.
 
@@ -11,7 +11,8 @@ workflow.
 https://pppaal.github.io/Veil/
 ```
 
-- Defaults to Korean; `#en` shows English (`https://pppaal.github.io/Veil/#en`).
+- Shows English; `#ko` shows the Korean copy. The store listing links
+  `https://pppaal.github.io/Veil/#en`, which opens English either way.
 - The page source of truth is `site/index.html`. The Markdown copies in
   `docs/privacy-policy-ko.md` / `-en.md` are kept for reference and review.
 

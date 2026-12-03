@@ -100,9 +100,11 @@ macOS + Xcode 없이는 불가능. 계정/팀이 먼저 마련된 뒤 수행.
 
 - [ ] **외부 감사 정리 후 프로덕션 게이트 전환** — critical findings 패치·재테스트 후 remediation tracker에 closure 기록하고 `VEIL_AUDITED_CRYPTO_ATTESTED=true`로 프로덕션 부팅 해제. 최종 go/no-go 결정.
 
-- [ ] **(handoff) 아웃바운드 템플릿의 `[TODO]` 채우기** — `docs/audit-rfp-email-en.md`([first-name], [Your name], 연락처, 핀 SHA/태그), `docs/otf-application-template.md`(라이선스, 유지보수자 bio/PGP, diversity plan, SHA). 개인/계정 정보.
+- [ ] **(handoff) Fill in the outreach placeholders** — `docs/audit-rfp-email-en.md` and `docs/otf-application-template.md` (the bracketed fields such as `[Your name]`, `[Contact email]`, `[Country]` and the commit SHA; the OTF draft's "How to submit" lists them all). Personal details, so only the owner can fill them in.
 
-- [ ] **(handoff) RFP 이메일 발송 / OTF 신청 / NDA / 펌 선정 / 계약** — `docs/external-audit-firm-shortlist.md` 실행 계획대로: OTF 신청(opentech.fund, $0 경로) + Cure53(mario@cure53.de) 병렬 RFP, 무응답 시 NCC/Atredis. 이메일 발송·NDA·계약은 운영자 액션.
+- [ ] **(handoff) Send the RFP, apply to OTF, NDA, pick a firm, sign** — follow `docs/external-audit-firm-shortlist.md`: apply to the OTF Security Lab (free if accepted; see `docs/otf-application-template.md`) and, in parallel, send the RFP through each firm's own contact form. Sending, the NDA and the contract are owner actions.
+
+- [ ] **Production Caddy keeps its TLS key before a pinned build talks to it** — release builds pin the server's key (`VEIL_TLS_PINS`). Give the production sites in `infra/caddy/Caddyfile` `tls { reuse_private_keys }` and a long `storage_clean_interval`, and pin an exact Caddy release in `docker-compose.prod.yml`, as `infra/caddy/beta/Caddyfile` and the caddy profile of `docker-compose.demo.yml` already do (see `docs/vps-beta.md`). Otherwise a certificate renewal changes the key and every installed copy stops connecting.
 
 ---
 

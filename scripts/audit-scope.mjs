@@ -44,7 +44,6 @@ export const AUDIT_DOCS = [
   'docs/private-beta-audit.md',
   'docs/private-beta-readiness-report.md',
   'docs/production-deployment.md',
-  'docs/external-audit-firm-shortlist.md',
 ];
 
 export const AUDIT_CODE_PATHS = [

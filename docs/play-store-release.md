@@ -128,6 +128,10 @@ new pin, and every installed app with the old pin stops connecting. To move
 to a new key: add its pin after the old one, separated by a comma
 (`spki:old…=,spki:new…=`), build and release an update, wait until the
 phones have installed it, and only then change the key on the server.
+A spare key made ahead of time and kept off the server
+([vps-beta.md](vps-beta.md#a-spare-key-optional)) does this in advance:
+its pin sits next to the server's in `VEIL_BETA_TLS_PINS` from the first
+release, so a lost server key can be replaced without waiting for a new build.
 
 ## 3. Create the app (Play Console)
 

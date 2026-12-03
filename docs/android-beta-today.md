@@ -258,6 +258,18 @@ and signs up again with a new handle. Switch before the test starts if you
 can. Don't change the three secrets during the test: an APK signed with
 another key can't update the app.
 
+Once the repository variable `VEIL_BETA_TLS_PINS` is set (see
+[vps-beta.md](vps-beta.md#get-the-tls-pin)), each new APK pins the server's
+TLS key and talks only to the server that shows it. A tunnel to your PC no
+longer works with those APKs; delete the variable to go back to it.
+
+Moving a tester from this APK to the Google Play version
+([play-store-release.md](play-store-release.md)) also means a new account:
+Google signs the Play version with its own key, so the phone can't update
+the APK to it. The tester uninstalls the APK, which deletes the account and
+its chats (there is no backup), installs Veil from Google Play and signs up
+again.
+
 ## Stop, restart, reset
 
 ```bash

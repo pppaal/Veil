@@ -110,7 +110,8 @@ finding, then re-bundle for retest.
 ## Out of scope
 
 - App Store / Play Store packaging (separate)
-- WebRTC voice/video (scaffold only)
+- Voice and video calls (the server has a call-signalling relay; no client
+  places calls)
 - TLS / Caddy configuration (handled by infra layer)
 - Push provider integration (gated, no APNs/FCM credentials issued
   yet)

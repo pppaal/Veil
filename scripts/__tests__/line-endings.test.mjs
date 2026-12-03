@@ -48,6 +48,7 @@ for (const [name, config] of windowsCheckouts) {
         ...git('ls-files', '--', '*.sh').split('\n').filter(Boolean),
         'apps/api/Dockerfile',
         'infra/caddy/Caddyfile',
+        'infra/caddy/beta/Caddyfile',
         'infra/docker/coturn/coturn.conf',
         'docker-compose.prod.yml',
         'docker-compose.demo.yml',

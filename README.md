@@ -366,6 +366,7 @@ For vulnerability reports see [`SECURITY.md`](SECURITY.md).
 - [MVP demo runbook](docs/mvp-demo-runbook.md)
 - [Cloudflare tunnel deploy](docs/cloudflare-tunnel-deploy.md): laptop and Cloudflare, invited testers only before the audit
 - [Android beta today](docs/android-beta-today.md): the Android app from a CI build, used with invited friends through a Cloudflare Tunnel to your PC
+- [Beta server on a VPS](docs/vps-beta.md): the same beta server on a rented machine that stays on, with a TLS key that does not change, so app builds can pin it
 - [Google Play release](docs/play-store-release.md): developer account, the signed app bundle from the play-bundle workflow, a closed test, then production
 - [VPS deploy runbook](docs/vps-deploy-runbook.md): production VPS; refuses to boot until the external audit is attested
 - [Production deployment checklist](docs/production-deployment.md)
@@ -424,8 +425,9 @@ This keeps the privacy invariants (no plaintext messages on the server, no
 recovery path, no admin override) from being silently stripped out of a
 hosted fork.
 
-Being open source under a recognized FOSS license also makes Veil eligible
-for a funded external cryptographic review through programs like the
-[Open Technology Fund](https://www.opentech.fund/), and that review gates
-the public launch (see
+Being open source under a recognized FOSS license is one condition for a
+free external review through programs like the
+[Open Technology Fund](https://www.opentech.fund/)'s Security Lab, which
+also looks for relevance to internet freedom. An outside review gates the
+public launch (see
 [`docs/otf-application-template.md`](docs/otf-application-template.md)).

@@ -93,7 +93,8 @@ android {
         // The Flutter Gradle plugin adds `profile` as a copy of `debug`: the
         // debug key, and debuggable. CI builds the testers' APK in profile
         // mode and, when the owner's beta key is in the Actions secrets,
-        // writes keystore.properties from it (.github/workflows/ci.yml,
+        // writes keystore.properties from it (scripts/ci/android-signing.sh,
+        // which ci.yml runs, and play-bundle.yml for the release bundle;
         // docs/android-beta-today.md). Then every profile APK is signed with
         // that one key, so a newer APK installs over the old app and keeps its
         // account, and it is not debuggable, so `adb run-as` cannot read the

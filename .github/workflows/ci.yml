@@ -134,8 +134,9 @@ jobs:
     # and its artifact name says so.
     #
     # Why profile for testers. A release build needs VEIL_TLS_PINS
-    # (veil_config.dart stops a release build without pins), which is not
-    # here. Pinning a Cloudflare edge certificate would also stop the app at
+    # (veil_config.dart stops a release build without pins), and the PC and
+    # Cloudflare tunnel setup has no pin to give: a Cloudflare edge
+    # certificate is Cloudflare's, and pinning it would stop the app at
     # Cloudflare's next certificate change, until a new build. A profile build
     # is compiled ahead of time like a release build, so it runs at full speed
     # where a debug build runs through the JIT, but kReleaseMode is false: the
@@ -143,6 +144,16 @@ jobs:
     # not local. VEIL_OBJECT_STORAGE_PINS stays empty too: no build mode
     # requires it, the files hostname sits behind the same rotating Cloudflare
     # certificates, and empty means the phone's trust store.
+    #
+    # Pins. With the repository variable VEIL_BETA_TLS_PINS set as well (the
+    # server on a VPS whose TLS key does not change, docs/vps-beta.md), the
+    # profile build gets it as VEIL_TLS_PINS: the testers' APK then checks the
+    # same server key the Play bundle checks (play-bundle.yml), and a server
+    # that shows any other key gets no request, bearer token included. A pin
+    # is enforced in every build mode once it is set. Without the variable
+    # nothing changes, which is what the PC and Cloudflare tunnel guide needs.
+    # A malformed pin, or a pin with a trycloudflare.com address, stops the
+    # build (scripts/ci/android-target.sh): it would lock every tester out.
     #
     # Which key. With the owner's beta key in the Actions secrets
     # VEIL_BETA_KEYSTORE_BASE64, VEIL_BETA_KEYSTORE_PASSWORD and
@@ -156,6 +167,10 @@ jobs:
     # such a build is also debuggable (on a phone with USB debugging on, `adb
     # run-as` can read the app's private storage), and its artifact name ends
     # in -throwaway-key.
+    #
+    # The steps below call scripts in scripts/ci, which play-bundle.yml calls
+    # too; scripts/__tests__/beta-signing.test.mjs and play-bundle.test.mjs
+    # run them.
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -188,49 +203,10 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.VEIL_BETA_API_BASE_URL }}
           REALTIME_URL: ${{ vars.VEIL_BETA_REALTIME_URL }}
-        run: |
-          if [ -z "$API_BASE_URL" ] && [ -z "$REALTIME_URL" ]; then
-            echo "No beta server set: debug build against http://localhost:3000."
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -z "$API_BASE_URL" ] || [ -z "$REALTIME_URL" ]; then
-            echo "::error::Set both VEIL_BETA_API_BASE_URL and VEIL_BETA_REALTIME_URL, or neither."
-            exit 1
-          fi
-          # The app joins API paths straight onto the base URL, so a slash at
-          # the end breaks every call, and socket.io reads a path in the
-          # realtime URL as a namespace the relay does not serve. Both need
-          # TLS: the app refuses plain http for a host that is not local.
-          label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
-          host="${label}(\.${label})+"
-          api_pattern="^https://${host}(:[0-9]+)?/v1\$"
-          realtime_pattern="^(https|wss)://${host}(:[0-9]+)?\$"
-          if [[ ! "$API_BASE_URL" =~ $api_pattern ]]; then
-            echo "::error::VEIL_BETA_API_BASE_URL must look like https://veil.example.com/v1 (https, ending in /v1, nothing after it)."
-            exit 1
-          fi
-          if [[ ! "$REALTIME_URL" =~ $realtime_pattern ]]; then
-            echo "::error::VEIL_BETA_REALTIME_URL must look like https://veil.example.com (https, nothing after the host name)."
-            exit 1
-          fi
-          server="${API_BASE_URL#https://}"
-          server="${server%%/*}"
-          server="${server%%:*}"
-          case "$server" in
-            127.0.0.1 | 10.0.2.2)
-              echo "::error::VEIL_BETA_API_BASE_URL names a local address; a phone would talk to itself."
-              exit 1
-              ;;
-          esac
-          echo "Profile build for $API_BASE_URL and $REALTIME_URL."
-          echo "mode=profile" >> "$GITHUB_OUTPUT"
-          echo "server=${server}" >> "$GITHUB_OUTPUT"
+          TLS_PINS: ${{ vars.VEIL_BETA_TLS_PINS }}
+        run: bash scripts/ci/android-target.sh apk
 
-      # The secrets reach this script through env only. It never echoes them
-      # and runs no command that prints them; GitHub also masks them in the
-      # log. The keystore goes to the runner's temp directory, outside the
-      # checkout, and keystore.properties is gitignored; neither is uploaded.
+      # The secrets reach the script through env only; it never echoes them.
       - name: Beta signing key
         id: signing
         env:
@@ -241,72 +217,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.VEIL_BETA_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.VEIL_BETA_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.VEIL_BETA_KEY_PASSWORD }}
-        run: |
-          if [ "$MODE" != profile ]; then
-            echo "artifact=veil-android-debug-points-at-localhost" >> "$GITHUB_OUTPUT"
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          throwaway() {
-            echo "$1"
-            echo "artifact=veil-android-profile-${SERVER}-throwaway-key" >> "$GITHUB_OUTPUT"
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ] && [ -z "$KEY_ALIAS" ] && [ -z "$KEY_PASSWORD" ]; then
-            throwaway "No beta key in the secrets: signed with this runner's throwaway debug key."
-          fi
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
-            echo "::error::Set VEIL_BETA_KEYSTORE_BASE64, VEIL_BETA_KEYSTORE_PASSWORD and VEIL_BETA_KEY_ALIAS together (docs/android-beta-today.md)."
-            exit 1
-          fi
-          if [ "$EVENT" = pull_request ]; then
-            throwaway "Pull request build: the beta key is kept for pushed branches and manual runs."
-          fi
-          umask 077
-          keystore="$RUNNER_TEMP/veil-beta-key/veil-beta.p12"
-          mkdir -p "$(dirname "$keystore")"
-          # Line breaks and spaces from copying the text are dropped first.
-          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$keystore" 2>/dev/null; then
-            echo "::error::VEIL_BETA_KEYSTORE_BASE64 is not base64 text. Copy all the text in veil-beta-key.txt again (docs/android-beta-today.md)."
-            exit 1
-          fi
-          # A password or alias copied out of a file or an editor can carry
-          # the line break at its end; the key's own never has one.
-          KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
-          KEY_PASSWORD=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
-          KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
-          # A key with no password of its own uses the keystore password.
-          if [ -z "$KEY_PASSWORD" ]; then
-            KEY_PASSWORD="$KEYSTORE_PASSWORD"
-          fi
-          export KEY_PASSWORD
-          # Opens the keystore and signs a throwaway request with the key, so
-          # a wrong password or alias fails here with a plain message instead
-          # of deep in Gradle. Only the public certificate's fingerprint is
-          # printed; it stays the same in every run signed with this key.
-          if ! keytool -certreq -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
-            -alias "$KEY_ALIAS" -keypass:env KEY_PASSWORD -file /dev/null > /dev/null 2>&1; then
-            echo "::error::The beta keystore did not open with VEIL_BETA_KEYSTORE_PASSWORD and VEIL_BETA_KEY_ALIAS (and VEIL_BETA_KEY_PASSWORD, if set). Paste the text in veil-beta-key-password.txt again, and check the alias is veil-beta (docs/android-beta-today.md)."
-            exit 1
-          fi
-          # The SHA-256 of the key's public certificate, as apksigner prints
-          # it; "Check the APK" compares the built APK's signer with it.
-          certificate=$(keytool -exportcert -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
-            -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1)
-          echo "Beta key certificate SHA-256: ${certificate}"
-          echo "certificate=${certificate}" >> "$GITHUB_OUTPUT"
-          # Properties files treat a backslash as an escape.
-          escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
-          {
-            printf 'storeFile=%s\n' "$(escape "$keystore")"
-            printf 'storePassword=%s\n' "$(escape "$KEYSTORE_PASSWORD")"
-            printf 'keyAlias=%s\n' "$(escape "$KEY_ALIAS")"
-            printf 'keyPassword=%s\n' "$(escape "$KEY_PASSWORD")"
-          } > apps/mobile/android/keystore.properties
-          echo "Signed with the beta key; version code ${GITHUB_RUN_NUMBER}."
-          echo "artifact=veil-android-profile-${SERVER}" >> "$GITHUB_OUTPUT"
-          echo "signed=true" >> "$GITHUB_OUTPUT"
+        run: bash scripts/ci/android-signing.sh apk
 
       - name: Build APK
         env:
@@ -314,20 +225,8 @@ jobs:
           SIGNED: ${{ steps.signing.outputs.signed }}
           API_BASE_URL: ${{ vars.VEIL_BETA_API_BASE_URL }}
           REALTIME_URL: ${{ vars.VEIL_BETA_REALTIME_URL }}
-        run: |
-          cd apps/mobile
-          if [ "$MODE" = profile ] && [ "$SIGNED" = true ]; then
-            # The run number only grows, so each APK is an update to the last.
-            flutter build apk --profile --build-number="$GITHUB_RUN_NUMBER" \
-              --dart-define=VEIL_API_BASE_URL="$API_BASE_URL" \
-              --dart-define=VEIL_REALTIME_URL="$REALTIME_URL"
-          elif [ "$MODE" = profile ]; then
-            flutter build apk --profile \
-              --dart-define=VEIL_API_BASE_URL="$API_BASE_URL" \
-              --dart-define=VEIL_REALTIME_URL="$REALTIME_URL"
-          else
-            flutter build apk --debug
-          fi
+          TLS_PINS: ${{ steps.target.outputs.pins }}
+        run: bash scripts/ci/android-build.sh apk
 
       # Reads the built APK itself: its version, the signing certificate's
       # fingerprint (public; the same in every run with the beta key), and,
@@ -337,32 +236,7 @@ jobs:
           MODE: ${{ steps.target.outputs.mode }}
           SIGNED: ${{ steps.signing.outputs.signed }}
           CERTIFICATE: ${{ steps.signing.outputs.certificate }}
-        run: |
-          apk="apps/mobile/build/app/outputs/flutter-apk/app-${MODE}.apk"
-          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          tools=$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -1)
-          if badging=$("${tools}aapt2" dump badging "$apk") \
-            && certs=$("${tools}apksigner" verify --print-certs "$apk"); then
-            echo "$badging" | grep -E '^package:' || true
-            echo "$certs" | grep -E 'certificate (DN|SHA-256)' || true
-          elif [ "$SIGNED" = true ]; then
-            echo "::error::Could not read the APK with aapt2 and apksigner from $sdk/build-tools."
-            exit 1
-          else
-            echo "::warning::Could not read the APK with aapt2 and apksigner."
-            exit 0
-          fi
-          if [ "$SIGNED" = true ] && echo "$badging" | grep -q '^application-debuggable'; then
-            echo "::error::The beta-key APK is debuggable; build.gradle.kts must turn that off for profile builds."
-            exit 1
-          fi
-          # Gradle could still have signed with the debug key; then the APK
-          # would not install over the testers' app.
-          signer=$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -1 | tr 'A-F' 'a-f')
-          if [ "$SIGNED" = true ] && [ "$signer" != "$CERTIFICATE" ]; then
-            echo "::error::The APK is not signed with the beta key (APK ${signer:-unknown}, beta key ${CERTIFICATE}); check signingConfig for profile in build.gradle.kts."
-            exit 1
-          fi
+        run: bash scripts/ci/android-check.sh apk
 
       - name: Permissions in the merged manifest
         env:
@@ -393,6 +267,107 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  android-release-check:
+    # Compiles the Google Play build, so a change that breaks it fails here
+    # and not when the owner presses Run workflow in play-bundle.yml. A
+    # release build is not the profile APK above: R8 shrinks and renames the
+    # Java and Kotlin code and drops resources nothing refers to
+    # (isMinifyEnabled, isShrinkResources and proguard-rules.pro in
+    # apps/mobile/android/app), and the app refuses to start without a TLS
+    # pin. A plugin that looks a class up by name can lose it to R8, and only
+    # a release build shows that. There is no Android SDK where this
+    # repository is edited, so this job is where a release build is compiled.
+    #
+    # It runs the same scripts as play-bundle.yml, with nothing real: a
+    # placeholder server (veil.example.com), a pin that matches no key, and a
+    # keystore made on this runner for this run. No repository variable or
+    # secret reaches it. The bundle is checked like a real one (signer,
+    # version code, not debuggable, target API level, 16 KB pages) and then
+    # left on the runner: nothing is uploaded. It runs beside the other jobs, so it adds
+    # no wall time, on pull requests, manual runs and main, the branch Play
+    # bundles are normally built from.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      API_BASE_URL: https://veil.example.com/v1
+      REALTIME_URL: https://veil.example.com
+      # 32 zero bytes: the shape of a real pin, matching no server's key.
+      TLS_PINS: spki:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      # What the scripts call the signing key in this job's log; elsewhere
+      # it is the beta key.
+      KEY_NAME: throwaway key
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.4
+          channel: stable
+          cache: true
+
+      - name: Flutter dependencies
+        run: cd apps/mobile && flutter pub get --enforce-lockfile
+
+      - name: Generate Drift code
+        run: cd apps/mobile && dart run build_runner build --delete-conflicting-outputs
+
+      - name: Placeholder server and pin
+        id: target
+        run: bash scripts/ci/android-target.sh bundle
+
+      # A key made here and gone with the runner. It goes through the same
+      # script as the beta key, so keystore.properties and the signer check
+      # are exercised too.
+      - name: Throwaway signing key
+        id: signing
+        env:
+          MODE: ${{ steps.target.outputs.mode }}
+          SERVER: ${{ steps.target.outputs.server }}
+        run: |
+          umask 077
+          keystore="$RUNNER_TEMP/veil-release-check/release-check.p12"
+          mkdir -p "$(dirname "$keystore")"
+          KEYSTORE_PASSWORD=$(openssl rand -hex 24)
+          export KEYSTORE_PASSWORD
+          keytool -genkeypair -keystore "$keystore" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -alias release-check -keyalg RSA \
+            -keysize 2048 -validity 30 -dname "CN=Veil release check" 2> /dev/null
+          KEYSTORE_BASE64=$(base64 -w0 "$keystore") KEY_ALIAS=release-check \
+            bash scripts/ci/android-signing.sh bundle
+
+      - name: Get bundletool
+        run: bash scripts/ci/bundletool.sh
+
+      - name: Build the release bundle
+        env:
+          MODE: ${{ steps.target.outputs.mode }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          TLS_PINS: ${{ steps.target.outputs.pins }}
+        run: bash scripts/ci/android-build.sh bundle
+
+      - name: Check the release bundle
+        env:
+          CERTIFICATE: ${{ steps.signing.outputs.certificate }}
+        run: bash scripts/ci/android-check.sh bundle
+
+      # When R8 stops the build for classes it cannot find, it writes the
+      # rules that would let it go on. Read them before adding any to
+      # proguard-rules.pro: a missing class can also mean a missing
+      # dependency.
+      - name: R8 missing rules
+        if: failure()
+        run: cat apps/mobile/build/app/outputs/mapping/release/missing_rules.txt 2> /dev/null || echo "R8 wrote no missing_rules.txt."
 
   runtime-smoke:
     # Runs on PRs too (not just main): the web-demo e2e + deploy-preflight gates

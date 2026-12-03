@@ -366,6 +366,7 @@ For vulnerability reports see [`SECURITY.md`](SECURITY.md).
 - [MVP demo runbook](docs/mvp-demo-runbook.md)
 - [Cloudflare tunnel deploy](docs/cloudflare-tunnel-deploy.md): laptop and Cloudflare, invited testers only before the audit
 - [Android beta today](docs/android-beta-today.md): the Android app from a CI build, used with invited friends through a Cloudflare Tunnel to your PC
+- [Google Play release](docs/play-store-release.md): developer account, the signed app bundle from the play-bundle workflow, a closed test, then production
 - [VPS deploy runbook](docs/vps-deploy-runbook.md): production VPS; refuses to boot until the external audit is attested
 - [Production deployment checklist](docs/production-deployment.md)
 - [Internal alpha deployment, runbook, test checklist and desktop QA](docs/internal-alpha-runbook.md)

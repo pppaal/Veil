@@ -1,8 +1,13 @@
 # Google Play listing (draft)
 
 Target storefront: Google Play.
-Application ID: `app.veil.messenger` (placeholder; align with
-`apps/mobile/android/app/build.gradle.kts`).
+Application ID: `io.veil.mobile` (`applicationId` in
+`apps/mobile/android/app/build.gradle.kts`). Google Play ties the app to it
+with the first upload, and it can never change afterwards.
+
+The owner's step-by-step guide, from the developer account to production, is
+[`docs/play-store-release.md`](../play-store-release.md). The bundle comes
+from `.github/workflows/play-bundle.yml`.
 
 > **Legal review required** for every user-facing string below before
 > publishing. This is a starting draft, not reviewed copy.
@@ -129,10 +134,9 @@ more, which the merged manifest of a debug build shows (CI's
   `androidx.core` declares at signature level so that only this app can send
   to its own runtime receivers.
 
-Before submission, also read the release bundle's merged manifest
-(`build/app/intermediates/merged_manifests/release/AndroidManifest.xml`) or
-the permissions Play Console lists for the bundle, and add any other it shows
-here.
+Before submission, also read the permissions the `play-bundle` workflow's
+"Check the bundle" step prints from the release bundle's manifest, or the
+ones Play Console lists for the bundle, and add any other it shows here.
 
 No `CAMERA`, `RECORD_AUDIO`, `READ_MEDIA_*` or `READ_EXTERNAL_STORAGE`:
 photos come from the system photo picker and files from the system document
@@ -144,8 +148,13 @@ work, together with the matching usage string in `ios/Runner/Info.plist`
 
 ## Support & policy URLs
 
-- Privacy Policy: `https://veil.app/privacy`
-- Support: `https://veil.app/support`
+- Privacy Policy: `https://pppaal.github.io/Veil/#en`
+  ([`docs/privacy-policy-hosting.md`](../privacy-policy-hosting.md); `#en`
+  opens the English text).
+- Support: the contact email address entered in Play Console, which the
+  listing shows.
+- Account deletion (Data safety form): the privacy policy address; its
+  section 5 says how to delete an account.
 
 ## Screenshot set
 
@@ -154,6 +163,9 @@ in `store/play`. `store/play/screenshots/README.md` lists them and says how
 a Flutter test draws them from the app's screens. They follow the App Store
 shot list, but they are not the App Store images: those are captured on the
 iOS Simulator, since iOS draws a font the test cannot render.
+
+The 512 x 512 app icon Play asks for is `store/play/icon-512.png`: the app
+icon (`apps/mobile/assets/branding/app_icon.png`) scaled down.
 
 ## Google Play review notes
 
@@ -174,13 +186,16 @@ review team.
 
 ## Release track plan
 
-1. **Internal testing**: closed to the dev org, used for every push
-   during release hardening.
-2. **Closed testing (alpha)**: opt-in tester pool, about 50 testers, for
-   at least 14 days before broader rollout.
-3. **Closed testing (beta)**: 200 to 500 testers. Required for new
-   personal-developer accounts per Play Console 2024 rules.
-4. **Production**: staged rollout at 5%, 20%, then 100% over 7 days.
+1. **Internal testing**: the owner and a few people, for each new bundle.
+   Google does not review it, and it does not count toward the rule below.
+2. **Closed testing**: at least 12 testers who stay opted in for at least
+   14 days in a row. A personal developer account made after 13 November
+   2023 must pass this before it can apply for production
+   ([Google's page](https://support.google.com/googleplay/android-developer/answer/14151465)).
+   Testers who move from the sideloaded beta APK uninstall it first, which
+   deletes that account: the two are signed by different keys.
+3. **Production**: after Google accepts the application for production
+   access, a staged rollout at 5%, 20%, then 100% over 7 days.
 
 ## Submission checklist
 
@@ -189,7 +204,9 @@ review team.
       with no optimistic claims
 - [ ] Content rating questionnaire answered honestly (UGC=yes, UGC
       encrypted=yes)
-- [ ] Target API level meets Play's current requirement
+- [ ] Target API level meets Play's current requirement (36 for new apps
+      and updates since 31 August 2026; the `play-bundle` workflow stops a
+      bundle that targets less)
 - [ ] All permissions declared are actually used; nothing extra
 - [ ] Store listing copy reviewed by legal
 - [ ] Release track notes filed in `docs/launch/release-notes/`

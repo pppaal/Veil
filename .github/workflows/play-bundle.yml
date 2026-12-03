@@ -1,0 +1,129 @@
+name: play-bundle
+
+# Builds the Android App Bundle (.aab) that is uploaded to Google Play, and
+# keeps it as a download on the run's page. It runs only when someone presses
+# Run workflow (Actions > play-bundle), on the branch they pick there.
+# docs/play-store-release.md walks through it.
+#
+# What it needs, all set once under Settings > Secrets and variables >
+# Actions:
+#   Variables  VEIL_BETA_API_BASE_URL, VEIL_BETA_REALTIME_URL: the server the
+#              app talks to (docs/vps-beta.md).
+#              VEIL_BETA_TLS_PINS: that server's pin
+#              (docs/vps-beta.md#get-the-tls-pin). A release build of the app
+#              refuses to start without one.
+#   Secrets    VEIL_BETA_KEYSTORE_BASE64, VEIL_BETA_KEYSTORE_PASSWORD,
+#              VEIL_BETA_KEY_ALIAS (and VEIL_BETA_KEY_PASSWORD only when the
+#              key has a password of its own): the beta key from
+#              docs/android-beta-today.md. Google Play takes it as the upload
+#              key, so every bundle must be signed with it. No new secret.
+#
+# The bundle is a release build: R8 shrinks the Java and Kotlin code
+# (proguard-rules.pro), the app is not debuggable, and VEIL_TLS_PINS is built
+# in, so the app sends nothing to a server that shows another key. Its version
+# code is this workflow's run number, which only grows; Google Play refuses a
+# version code it has seen. Re-running a run keeps its number, so press Run
+# workflow again for a new bundle.
+#
+# The steps call the same scripts as ci.yml (scripts/ci). ci.yml's
+# android-release-check job compiles this bundle on every pull request with a
+# throwaway key and a placeholder server, so a change that breaks it shows
+# there first.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: veil-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # The same Flutter as ci.yml and docs/reproducible-builds.md.
+          flutter-version: 3.44.4
+          channel: stable
+          cache: true
+
+      - name: Flutter dependencies
+        run: cd apps/mobile && flutter pub get --enforce-lockfile
+
+      - name: Generate Drift code
+        run: cd apps/mobile && dart run build_runner build --delete-conflicting-outputs
+
+      # The values reach the scripts through env, never pasted into them.
+      # Stops the run when the server or the pin is missing or malformed.
+      - name: Server and pin
+        id: target
+        env:
+          API_BASE_URL: ${{ vars.VEIL_BETA_API_BASE_URL }}
+          REALTIME_URL: ${{ vars.VEIL_BETA_REALTIME_URL }}
+          TLS_PINS: ${{ vars.VEIL_BETA_TLS_PINS }}
+        run: bash scripts/ci/android-target.sh bundle
+
+      # The secrets reach the script through env only; it never echoes them.
+      # Stops the run when the beta key is missing or does not open.
+      - name: Upload key
+        id: signing
+        env:
+          MODE: ${{ steps.target.outputs.mode }}
+          SERVER: ${{ steps.target.outputs.server }}
+          EVENT: ${{ github.event_name }}
+          KEYSTORE_BASE64: ${{ secrets.VEIL_BETA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.VEIL_BETA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VEIL_BETA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VEIL_BETA_KEY_PASSWORD }}
+        run: bash scripts/ci/android-signing.sh bundle
+
+      - name: Get bundletool
+        run: bash scripts/ci/bundletool.sh
+
+      - name: Build the bundle
+        env:
+          MODE: ${{ steps.target.outputs.mode }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          API_BASE_URL: ${{ vars.VEIL_BETA_API_BASE_URL }}
+          REALTIME_URL: ${{ vars.VEIL_BETA_REALTIME_URL }}
+          TLS_PINS: ${{ steps.target.outputs.pins }}
+        run: bash scripts/ci/android-build.sh bundle
+
+      # Reads the built bundle itself: signed by the beta key alone, version
+      # code = run number, not debuggable, package io.veil.mobile, a target
+      # API level Google Play takes. Any miss stops the run before upload.
+      - name: Check the bundle
+        env:
+          CERTIFICATE: ${{ steps.signing.outputs.certificate }}
+        run: bash scripts/ci/android-check.sh bundle
+
+      # A bundle is already compressed. Downloading the artifact gives a zip
+      # with app-release.aab inside; that file is what goes to Google Play.
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.signing.outputs.artifact }}
+          path: apps/mobile/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: R8 missing rules
+        if: failure()
+        run: cat apps/mobile/build/app/outputs/mapping/release/missing_rules.txt 2> /dev/null || echo "R8 wrote no missing_rules.txt."

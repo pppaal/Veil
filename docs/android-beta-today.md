@@ -5,8 +5,8 @@ Your PC runs the server. Cloudflare gives it a public https address. GitHub
 builds the Android app for that address. You do not need Flutter or Android
 Studio. Plan for about an hour. There is no iPhone build yet.
 
-To run the server on a rented machine (a VPS) instead of your PC, so it keeps running
-when the PC is off and a Google Play build can pin its certificate, follow
+To run the server on a rented machine (a VPS) instead of your PC, so it keeps
+running when the PC is off and a Google Play build can pin its key, follow
 [vps-beta.md](vps-beta.md) for the server, then come back for step 3.
 
 ## Read this first

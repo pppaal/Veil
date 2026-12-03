@@ -31,7 +31,8 @@ app. This guide only changes where the server runs.
   invited, and pick host names that do not name you.
 - **The TLS key is what the app trusts.** If the server loses it, every
   installed copy of a build that pins it stops connecting until each tester
-  installs a new build. [Keep a private copy](#keep-a-copy-of-the-key).
+  installs a new build. [Keep a private copy](#keep-a-copy-of-the-key), and
+  if you can, make [a spare key](#a-spare-key-optional).
 - **You look after the server.** It is on the internet day and night. Step 4
   locks it down and turns on automatic security updates. Do not skip it.
 - **There is no account recovery.** If a tester loses the phone, resets it,
@@ -258,6 +259,17 @@ It prints `Hello from Docker!`. Being in the `docker` group is as good as
 being root on this server, which is fine while you are the only one who logs
 in.
 
+Cap the size of each container's log, so a server that runs for months does
+not fill its disk (docs.docker.com/engine/logging/drivers/json-file):
+
+```bash
+printf '%s\n' '{' '  "log-driver": "json-file",' '  "log-opts": { "max-size": "10m", "max-file": "3" }' '}' | sudo tee /etc/docker/daemon.json
+sudo systemctl restart docker
+```
+
+Each container then keeps at most three log files of 10 MB. The setting
+applies to containers made after it, so do it before step 8.
+
 ## 6. Get the code
 
 If your repository is public:
@@ -357,8 +369,10 @@ The web version is now at `https://veil.example.com/demo/`.
 
 ## Get the TLS pin
 
-The pin is a short fingerprint of the server's TLS key. On your PC (or on the
-server), run:
+The pin is a short fingerprint of the server's TLS key. Run this on the
+server, not on your PC: antivirus software or a company network that checks
+https traffic can show your PC its own key instead, and a build pinned to
+that key could never connect.
 
 ```bash
 openssl s_client -connect veil.example.com:443 -servername veil.example.com </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl enc -base64
@@ -368,6 +382,16 @@ It prints 44 characters ending in `=`. The pin is `spki:` followed by them,
 for example `spki:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` (yours is
 different). Only the first address, the app's server, needs a pin here.
 
+Check it against the key file itself, also on the server. It must print the
+same 44 characters:
+
+```bash
+docker run --rm -v veil_beta_caddy_data:/data:ro caddy:2.11.9-alpine sh -c 'cat /data/caddy/certificates/*/veil.example.com/veil.example.com.key' | openssl pkey -pubout -outform der | openssl dgst -sha256 -binary | openssl enc -base64
+```
+
+If the two differ, something else answers for your address: check that both
+DNS records are **DNS only** (step 3).
+
 On GitHub, open the repository's **Settings > Secrets and variables >
 Actions**, then the **Variables** tab, and add a repository variable:
 
@@ -375,18 +399,33 @@ Actions**, then the **Variables** tab, and add a repository variable:
 | --- | --- |
 | `VEIL_BETA_TLS_PINS` | `spki:` and the 44 characters, with no spaces |
 
+With [a spare key](#a-spare-key-optional), the value is both pins with a
+comma between them.
+
 The Google Play build reads it: see [play-store-release.md](play-store-release.md).
 
 > **Warning: a new key locks out every installed copy.** A build with this pin
 > talks only to a server that holds this exact key. Caddy keeps the key when
-> it renews the certificate, so renewals change nothing. The key does change
-> if the `veil_beta_caddy_data` volume is deleted, if the server is deleted
-> or rebuilt without [putting the key back](#put-the-key-back), or if you
-> change the host name. Then every installed copy says "The server's
-> certificate isn't the one this app trusts." and cannot connect until each
-> tester installs a new build with the new pin. So keep a private copy of the
-> key, as below, and run the pin command again after every update: it must
-> print the same 44 characters.
+> it renews the certificate, so renewals change nothing. The key does change:
+>
+> - if the `veil_beta_caddy_data` volume is deleted;
+> - if the server is deleted or rebuilt without
+>   [putting the key back](#put-the-key-back);
+> - if you change the host name;
+> - if the certificate runs out and stays expired for two weeks. That happens
+>   when the server is stopped for weeks, or when renewals keep failing (the
+>   domain lapsed, a DNS record changed, port 80 or 443 was closed). Caddy
+>   then deletes the old certificate together with its key the next time it
+>   cleans up its storage, and makes a new key for the next certificate. This
+>   server's Caddy cleans up at its first start and then at most once a year,
+>   so this is rare, but not impossible: see
+>   [Stop, restart, reset](#stop-restart-reset).
+>
+> Then every installed copy says "The server's certificate isn't the one this
+> app trusts." and cannot connect until you put the old key or a spare key
+> back, or each tester installs a new build with the new pin. So keep a
+> private copy of the key, as below, and run the pin command again after
+> every update and every long stop: it must print the same 44 characters.
 
 ## Keep a copy of the key
 
@@ -420,17 +459,26 @@ encrypted USB stick. Not in the repository, not in email, not in a shared
 folder. Someone with this file who could also take over your DNS records could
 pretend to be your server.
 
-To check the key the server is using right now, without the certificate, run
-this on the server. It prints the pin's 44 characters too:
+Once the copy on your PC checks out, delete the one on the server:
 
 ```bash
-docker run --rm -v veil_beta_caddy_data:/data:ro caddy:2.11.9-alpine sh -c 'cat /data/caddy/certificates/*/veil.example.com/veil.example.com.key' | openssl pkey -pubout -outform der | openssl dgst -sha256 -binary | openssl enc -base64
+rm ~/veil-tls-keys.tar.gz
 ```
 
 ### Put the key back
 
 On a new server, or after the volume was lost, do this after step 7 and
-before the start command in step 8. Copy the file up from your PC:
+before the start command in step 8.
+
+If Caddy has already run with a new key (it started on a new server, or the
+pin command printed a different pin), remove that key first, on the server:
+
+```bash
+docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy rm -sf caddy
+docker volume rm veil_beta_caddy_data
+```
+
+Copy the file up from your PC:
 
 ```bash
 scp veil-tls-keys.tar.gz veil@203.0.113.10:
@@ -441,21 +489,54 @@ Then on the server:
 ```bash
 docker volume create veil_beta_caddy_data
 docker run --rm -v veil_beta_caddy_data:/data -v "$HOME":/in caddy:2.11.9-alpine tar -xzf /in/veil-tls-keys.tar.gz -C /data
+rm ~/veil-tls-keys.tar.gz
 ```
 
-Start the server as in step 8. Caddy finds the key and gets new certificates
-for it. Run the pin command: it prints the same pin as before.
-
-If Caddy already started on the new server and made a new key, remove it
-first, then run the two commands above and start again:
-
-```bash
-docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy rm -sf caddy
-docker volume rm veil_beta_caddy_data
-```
+Start the server with the second command of step 8. Caddy finds the key and
+gets new certificates for it. Run the pin command: it prints the same pin as
+before.
 
 Do not repeat this many times in a week: Let's Encrypt limits how many
 certificates it issues for the same names.
+
+### A spare key (optional)
+
+A spare key lets the installed apps survive a lost key without a new build,
+even if your copy is lost too. You make it on your PC, put its pin in the
+build now, and keep the key itself off the server until you need it. On your
+PC:
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out veil-spare.key
+openssl pkey -in veil-spare.key -pubout -outform der | openssl dgst -sha256 -binary | openssl enc -base64
+```
+
+The second line prints the spare's 44 characters. Set `VEIL_BETA_TLS_PINS`
+to both pins, with a comma between them and no spaces: `spki:` and the
+server's 44 characters, a comma, then `spki:` and the spare's. Every build
+made after that trusts either key. Keep `veil-spare.key` as private as the
+copy of the key, but in a different place.
+
+To move the server to the spare key, copy it up from your PC:
+
+```bash
+scp veil-spare.key veil@203.0.113.10:
+```
+
+On the server, pack it the way Caddy stores keys, as the file
+`veil-tls-keys.tar.gz` in your home folder:
+
+```bash
+mkdir -p ~/veil-spare/caddy/certificates/acme-v02.api.letsencrypt.org-directory/veil.example.com
+mv ~/veil-spare.key ~/veil-spare/caddy/certificates/acme-v02.api.letsencrypt.org-directory/veil.example.com/veil.example.com.key
+tar -czf ~/veil-tls-keys.tar.gz -C ~/veil-spare caddy
+rm -r ~/veil-spare
+```
+
+Then do [Put the key back](#put-the-key-back), leaving out its `scp` line.
+The pin command now prints the spare's pin, and every installed build that
+carries it connects again. Make a new spare and put its pin, with the one the
+server now uses, in `VEIL_BETA_TLS_PINS` for the next build.
 
 ## 9. Point the app at the server
 
@@ -506,13 +587,23 @@ There is no export, on purpose. Every tester signs up again.
 
 ## Updating the server
 
-When a fix lands on `main`, on the server:
+When a fix lands on `main`, and at least once a month, on the server:
 
 ```bash
+sudo apt update && sudo apt -y full-upgrade
 cd ~/veil
 git pull
-docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy up -d --build
+docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy pull
+docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy build --pull
+docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy up -d
 ```
+
+The first line updates Ubuntu and Docker itself: the automatic updates from
+step 4 install only Ubuntu's own security updates, and Docker comes from
+Docker's own source. If a screen asks which services to restart, press Enter.
+`pull` gets the latest database, cache and file storage images, and
+`build --pull` rebuilds the server on the latest Node.js image. Caddy's
+version stays the one the compose file names.
 
 Then run the two `curl` lines from step 8 and the pin command: the pin must
 be the same as before. If an update added a setting, this prints its name;
@@ -545,6 +636,22 @@ docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy d
 docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy up -d
 ```
 
+A stop keeps the TLS key, but not for good. If the server stays stopped, or
+cannot renew its certificate, until two weeks after the certificate ran out,
+Caddy can delete the certificate together with its key at the next start and
+make a new key. So after a stop of more than two weeks, run the
+[pin command](#get-the-tls-pin) right after the start command. If it prints
+a different pin, [put the key back](#put-the-key-back) or move to your
+[spare key](#a-spare-key-optional).
+
+To pause the test for weeks without that risk, stop only the `api`
+container and leave Caddy running, so it keeps renewing the certificate.
+Testers cannot connect until the start command above starts it again.
+
+```bash
+docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy stop api
+```
+
 Adding `-v` to the stop command deletes every account and message on the
 server. The TLS key stays: its volume is kept apart, and `down -v` leaves it
 alone. Each tester's app then signs itself out the next time it reaches the
@@ -571,6 +678,11 @@ this repository makes an app for your server.
 
 ## If something is wrong
 
+- **The start command ends with `dependency failed to start` and
+  `is unhealthy`:** the API took longer to start than Docker waits for it,
+  which can happen the first time on a small server. Caddy then has not
+  started. Wait until the `ps` command from step 8 shows the api as
+  `healthy`, then run the start command again.
 - **`ps` shows caddy restarting:** run
   `docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy logs caddy --tail=30`.
   Lines starting with `veil-beta:` name the `.env.beta` line to fix. Fix it
@@ -599,11 +711,14 @@ this repository makes an app for your server.
   Then run the start command from step 8 again.
 - **The app says "The server's certificate isn't the one this app
   trusts.":** the server's key no longer matches the pin in the build. Run the
-  pin command. If it prints something other than `VEIL_BETA_TLS_PINS`, put
-  your copy of the key back ([Put the key back](#put-the-key-back)). Without
-  a copy, set `VEIL_BETA_TLS_PINS` to the new pin, build again, and have every
-  tester install the new build.
+  pin command. If it prints none of the pins in `VEIL_BETA_TLS_PINS` (each
+  pin is the 44 characters after `spki:`), put your copy of the key back
+  ([Put the key back](#put-the-key-back)) or move to your
+  [spare key](#a-spare-key-optional). With neither, set `VEIL_BETA_TLS_PINS`
+  to the new pin, build again, and have every tester install the new build.
 - **The app says "Couldn't start":** the build has a bad server address.
   Check the variables from step 9 and build again.
 - **The disk is full:** `df -h /` shows it. `docker image prune` frees space
-  from old images.
+  from old images. If you skipped the log setting in step 5, add it now, then
+  run the stop and start commands from
+  [Stop, restart, reset](#stop-restart-reset) so every container picks it up.

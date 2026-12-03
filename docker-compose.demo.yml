@@ -200,13 +200,28 @@ services:
   # (infra/caddy/beta/Caddyfile), so the pin a Google Play build carries
   # stays valid. The API still runs in development mode.
   caddy:
-    # reuse_private_keys arrived in Caddy 2.8.0. Pinned to an exact release so
-    # an image update can neither drop it nor bring an untested Caddy; bump
-    # deliberately, then check that the pin from docs/vps-beta.md is unchanged.
+    # reuse_private_keys arrived in Caddy 2.8.0 (caddyserver/caddy#6025).
+    # Caddy's docs call it not recommended and say it may be removed in a
+    # future version
+    # (https://caddyserver.com/docs/caddyfile/directives/tls#reuse_private_keys),
+    # and a release without it would make a new key at the next renewal.
+    # Pinned to an exact release so an image update can neither drop it nor
+    # bring an untested Caddy; bump deliberately, after reading the new
+    # release's notes for it, then check that the pin from docs/vps-beta.md is
+    # unchanged.
     image: caddy:2.11.9-alpine
     profiles: [caddy]
     restart: unless-stopped
+    # Rotated as in docker-compose.prod.yml: on a server that runs day and
+    # night the log would otherwise grow without limit. Caddy's error log
+    # names the client address and path of a request it could not pass on
+    # (a 502 while the API restarts), so it should not pile up either.
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     ports:
+      # TCP only, as in docker-compose.prod.yml. Caddy also offers HTTP/3 on
+      # UDP 443; with that port closed, clients use HTTP/1.1 or HTTP/2.
       - "80:80"
       - "443:443"
     # start.sh checks the settings below, then starts Caddy with the image's

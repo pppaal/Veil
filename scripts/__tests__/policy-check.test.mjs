@@ -27,15 +27,17 @@ const BETA_CADDYFILE = 'infra/caddy/beta/Caddyfile';
 const DEMO_COMPOSE = 'docker-compose.demo.yml';
 
 // The private beta's Caddyfile that policy-check accepts for a production
-// one: no email, the API's settings as site names, and every site keeping
-// its TLS key on renewal.
+// one: no email, storage cleaned at most once a year, the API's settings as
+// site names, and every site keeping its TLS key on renewal.
 const BETA_SITE_NAMES = {
   '{$CADDY_PUBLIC_HOSTNAME}': '{$VEIL_ALLOWED_ORIGINS}',
   '{$CADDY_S3_HOSTNAME}': '{$VEIL_S3_PUBLIC_ENDPOINT}',
 };
+const STORAGE_CLEAN = '\tstorage_clean_interval 365d\n';
 const betaOf = (production) =>
   production
     .replace(/^\temail .*\n/m, '')
+    .replace(/^\{\n/m, `{\n${STORAGE_CLEAN}`)
     .replace(
       /^(\S[^\n]*) \{\n/gm,
       (_line, address) =>
@@ -293,7 +295,7 @@ test('the beta Caddyfile may differ from production only in the beta differences
     // An access-log field kept that production deletes.
     beta.replace('\t\t\t\trequest>remote_ip delete\n', '\t\t\t\trequest>remote_ip keep\n'),
     // An ACME email, which production has and the beta leaves out.
-    beta.replace('{\n}\n', '{\n\temail ops@example.com\n}\n'),
+    beta.replace(STORAGE_CLEAN, `\temail ops@example.com\n${STORAGE_CLEAN}`),
     // Directives appended after production's last one.
     `${beta}:8080 {\n\ttls {\n\t\treuse_private_keys\n\t}\n\trespond ok\n}\n`,
   ]) {
@@ -305,6 +307,63 @@ test('the beta Caddyfile may differ from production only in the beta differences
       [CADDYFILE]: production.replace('site {\n', 'site {\n\tencode zstd gzip\n'),
     }).join('\n'),
     follows,
+  );
+});
+
+test('the beta must clean expired certificates, and their keys, at most once a year', () => {
+  const production = CLEAN_FIXTURE[CADDYFILE];
+  const beta = betaOf(production);
+  assert.match(beta, /^\{\n\tstorage_clean_interval 365d\n\}\n/);
+  assert.deepEqual(failuresFor({ [BETA_CADDYFILE]: beta }), []);
+  for (const interval of ['8760h', '400d', '1000000h']) {
+    assert.deepEqual(
+      failuresFor({
+        [BETA_CADDYFILE]: beta.replace(
+          'storage_clean_interval 365d',
+          `storage_clean_interval ${interval}`,
+        ),
+      }),
+      [],
+      interval,
+    );
+  }
+  const reuses =
+    /^\[caddy-beta-reuses-key\] The global options must set storage_clean_interval once, to 365d or longer: /m;
+  for (const [changed, why] of [
+    // Caddy's default: a clean at every start and every 24 hours, so a
+    // certificate expired for 14 days takes its key with it.
+    [beta.replace(STORAGE_CLEAN, ''), 'left out'],
+    [beta.replace('storage_clean_interval 365d', 'storage_clean_interval 24h'), '24h'],
+    [beta.replace('storage_clean_interval 365d', 'storage_clean_interval 364d'), '364d'],
+    // Not read: Caddy's docs do not list `off`, and compound durations are
+    // not worth parsing here.
+    [beta.replace('storage_clean_interval 365d', 'storage_clean_interval off'), 'off'],
+    [beta.replace('storage_clean_interval 365d', 'storage_clean_interval 364d24h'), 'compound'],
+    // Twice: Caddy would take one of them.
+    [beta.replace(STORAGE_CLEAN, `${STORAGE_CLEAN}\tstorage_clean_interval 24h\n`), 'twice'],
+  ]) {
+    assert.match(failuresFor({ [BETA_CADDYFILE]: changed }).join('\n'), reuses, why);
+  }
+  // Only the global options can set it: inside a site block it is neither the
+  // setting nor a difference production allows.
+  const inSite = beta.replace(STORAGE_CLEAN, '').replace('site {\n', `site {\n${STORAGE_CLEAN}`);
+  const failures = failuresFor({ [BETA_CADDYFILE]: inSite }).join('\n');
+  assert.match(failures, reuses);
+  assert.match(
+    failures,
+    /^\[caddy-beta-follows-production\] .*found "storage_clean_interval 365d"$/m,
+  );
+  // Nor inside a nested global block.
+  const nested = `{\n\tservers {\n${STORAGE_CLEAN.replace('\t', '\t\t')}\t}\n}\n`;
+  assert.match(
+    failuresFor({
+      [CADDYFILE]: production.replace(
+        '{\n\temail {$ACME_EMAIL}\n}\n',
+        '{\n\temail {$ACME_EMAIL}\n\tservers {\n\t}\n}\n',
+      ),
+      [BETA_CADDYFILE]: beta.replace(`{\n${STORAGE_CLEAN}}\n`, nested),
+    }).join('\n'),
+    reuses,
   );
 });
 

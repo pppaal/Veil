@@ -1,4 +1,4 @@
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -346,6 +346,11 @@ describe('docs/vps-beta.md + .env.beta.example + docker-compose.demo.yml (profil
     expect(caddy).toMatch(/^ {6}- \.\/infra\/caddy\/beta\/Caddyfile:\/etc\/caddy\/Caddyfile:ro$/m);
     expect(caddy).toMatch(/^ {6}- \.\/infra\/caddy\/beta\/start\.sh:\/etc\/caddy\/start\.sh:ro$/m);
     expect(caddy).toMatch(/^ {6}- veil_beta_caddy_data:\/data$/m);
+    // Rotated as in docker-compose.prod.yml: the error log names client
+    // addresses, and the server runs for months.
+    expect(caddy).toMatch(
+      /^ {4}logging:\n {6}driver: json-file\n {6}options: \{ max-size: "10m", max-file: "3" \}$/m,
+    );
     expect(caddy).toMatch(
       /^ {4}depends_on:\n(?: {6}#.*\n)* {6}api:\n {8}condition: service_healthy$/m,
     );
@@ -403,6 +408,57 @@ describe('docs/vps-beta.md commands', () => {
     // The tunnel profile appears only where the PC server is stopped.
     expect(commands.filter((command) => command.includes('--profile tunnel'))).toEqual([
       'docker compose --env-file .env.beta -f docker-compose.demo.yml --profile tunnel down',
+    ]);
+  });
+
+  it('caps every container log on the server before the stack starts', () => {
+    const lines = guideBlocks().flatMap((block) => block.split('\n'));
+    const line = lines.find((text) => text.endsWith(' | sudo tee /etc/docker/daemon.json'));
+    expect(line).toBeDefined();
+    const printf = (line ?? '').slice(0, -' | sudo tee /etc/docker/daemon.json'.length);
+    const written = spawnSync('sh', ['-c', printf], { encoding: 'utf8' });
+    expect(written.status).toBe(0);
+    // Docker reads log-opts values as strings only.
+    expect(JSON.parse(written.stdout)).toEqual({
+      'log-driver': 'json-file',
+      'log-opts': { 'max-size': '10m', 'max-file': '3' },
+    });
+    expect(lines[lines.indexOf(line ?? '') + 1]).toBe('sudo systemctl restart docker');
+    expect(guide.indexOf('/etc/docker/daemon.json')).toBeLessThan(guide.indexOf('## 8. Start'));
+  });
+
+  it('warns that a certificate expired for two weeks takes the key with it', () => {
+    // Caddy deletes a certificate expired for 14 days, with its key, at a
+    // storage clean (infra/caddy/beta/Caddyfile sets that to once a year).
+    const section = (heading: string): string => {
+      const start = guide.indexOf(`\n${heading}\n`);
+      expect(start).toBeGreaterThan(-1);
+      const end = guide.indexOf('\n## ', start + 1);
+      return guide.slice(start, end === -1 ? undefined : end);
+    };
+    const pin = section('## Get the TLS pin').replace(/\n> ?/g, '\n');
+    expect(pin).toMatch(/- if the certificate runs out and stays expired for two weeks\./);
+    expect(pin).toMatch(/at its first start and then at most once a year/);
+    expect(pin).toMatch(/after\nevery update and every long stop/);
+    const stop = section('## Stop, restart, reset');
+    expect(stop).toMatch(
+      /after a stop of more than two weeks, run the\n\[pin command\]\(#get-the-tls-pin\)/,
+    );
+    expect(stop).toContain(
+      'docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy stop api',
+    );
+    expect(read('infra/caddy/beta/Caddyfile')).toMatch(/^\tstorage_clean_interval 365d$/m);
+  });
+
+  it('updates Ubuntu, Docker and every image, not only the code', () => {
+    const block = guideBlocks().find((text) => text.includes('\ngit pull\n'));
+    expect(block?.trim().split('\n')).toEqual([
+      'sudo apt update && sudo apt -y full-upgrade',
+      'cd ~/veil',
+      'git pull',
+      'docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy pull',
+      'docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy build --pull',
+      'docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy up -d',
     ]);
   });
 
@@ -543,5 +599,113 @@ describe('docs/vps-beta.md commands', () => {
       { encoding: 'utf8' },
     );
     expect(check.stdout).toBe('veil.example.com key\n');
+
+    // Neither the copy nor a restored archive stays on the server.
+    const rms = guideBlocks()
+      .flatMap((block) => block.split('\n'))
+      .filter((line) => line === 'rm ~/veil-tls-keys.tar.gz');
+    expect(rms).toHaveLength(2);
+    const restoreBlock = guideBlocks().find((block) => block.includes(restoreLine)) ?? '';
+    expect(restoreBlock.trim().split('\n').at(-1)).toBe('rm ~/veil-tls-keys.tar.gz');
+  });
+
+  it("a spare key's pin is the pin of the certificate Caddy gets with it, and it goes back where Caddy reads it", () => {
+    const pc = join(scratch, 'pc');
+    mkdirSync(pc);
+    // Made on the PC with the guide's command.
+    const make = guideLine('openssl ecparam ');
+    expect(make).toBe('openssl ecparam -name prime256v1 -genkey -noout -out veil-spare.key');
+    const made = spawnSync('sh', ['-c', make], { cwd: pc, encoding: 'utf8' });
+    expect(made.status).toBe(0);
+    const spare = join(pc, 'veil-spare.key');
+    // A P-256 key with a named curve, which Go (Caddy) can read.
+    const key = createPrivateKey(readFileSync(spare));
+    expect(key.asymmetricKeyType).toBe('ec');
+    expect(key.asymmetricKeyDetails?.namedCurve).toBe('prime256v1');
+    expect(readFileSync(spare, 'utf8')).toMatch(/^-----BEGIN EC PRIVATE KEY-----\n/);
+    expect(readFileSync(spare, 'utf8')).not.toContain('EC PARAMETERS');
+
+    // Its pin, by the guide's command, is the one the app computes from a
+    // certificate for that key.
+    const pinLine = guideLine('openssl pkey -in veil-spare.key ');
+    const pinned = spawnSync('sh', ['-c', pinLine], { cwd: pc, encoding: 'utf8' });
+    expect(pinned.status).toBe(0);
+    const certificate = join(pc, 'spare.crt');
+    const issued = spawnSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-key',
+        spare,
+        '-out',
+        certificate,
+        '-subj',
+        '/CN=veil.example.com',
+        '-days',
+        '1',
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(issued.status).toBe(0);
+    const certificatePin = createHash('sha256')
+      .update(
+        new X509Certificate(readFileSync(certificate)).publicKey.export({
+          type: 'spki',
+          format: 'der',
+        }),
+      )
+      .digest('base64');
+    expect(pinned.stdout.trim()).toBe(certificatePin);
+
+    // Packed on the server with the guide's lines, it is the archive the
+    // restore command reads, holding the API site's key and nothing else.
+    const home = join(scratch, 'spare-home');
+    mkdirSync(home);
+    writeFileSync(join(home, 'veil-spare.key'), readFileSync(spare));
+    const pack = guideBlocks().find((block) => block.includes('~/veil-spare/caddy/')) ?? '';
+    const lines = pack.trim().split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('rm -r ~/veil-spare');
+    const packed = spawnSync('sh', ['-c', `set -e\n${pack}`], {
+      env: { PATH: '/usr/bin:/bin', HOME: home },
+      encoding: 'utf8',
+    });
+    expect(packed.stderr).toBe('');
+    expect(packed.status).toBe(0);
+    const archive = join(home, 'veil-tls-keys.tar.gz');
+    const listed = spawnSync('tar', ['-tzf', archive], { encoding: 'utf8' });
+    expect(
+      listed.stdout
+        .trim()
+        .split('\n')
+        .filter((entry) => !entry.endsWith('/')),
+    ).toEqual([
+      'caddy/certificates/acme-v02.api.letsencrypt.org-directory/veil.example.com/veil.example.com.key',
+    ]);
+    const restoreLine = guideLine('docker run --rm -v veil_beta_caddy_data:/data -v "$HOME":/in ');
+    const restoreCommand = /caddy:\S+ (tar .*)$/.exec(restoreLine)?.[1] ?? '';
+    const volume = join(scratch, 'spare-volume');
+    mkdirSync(volume);
+    const restored = spawnSync(
+      'sh',
+      ['-c', inFolders(restoreCommand, { data: volume, in: home })],
+      {
+        encoding: 'utf8',
+      },
+    );
+    expect(restored.status).toBe(0);
+    // The server's key check then prints the spare's pin.
+    const server = guideLine('docker run --rm -v veil_beta_caddy_data:/data:ro caddy:');
+    const fromVolume = spawnSync(
+      'sh',
+      [
+        '-c',
+        `cat ${volume}/caddy/certificates/*/veil.example.com/veil.example.com.key | ${server.slice(server.indexOf("' | ") + 4)}`,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(fromVolume.status).toBe(0);
+    expect(fromVolume.stdout.trim()).toBe(certificatePin);
   });
 });

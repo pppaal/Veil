@@ -219,11 +219,56 @@ const caddySiteBlocks = (caddyfile) => {
 
 const TLS_REUSES_KEY = /(^|\n)tls \{\nreuse_private_keys\n\}/;
 
+// The lines directly inside a Caddyfile's global options block (the
+// leading block with no address), nested blocks left out.
+const caddyGlobalOptions = (caddyfile) => {
+  const lines = caddyLines(caddyfile);
+  if (lines[0] !== '{') {
+    return [];
+  }
+  const options = [];
+  let depth = 1;
+  for (const line of lines.slice(1)) {
+    if (line === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        break;
+      }
+    } else if (line === '{' || line.endsWith(' {')) {
+      if (depth === 1) {
+        options.push(line);
+      }
+      depth += 1;
+    } else if (depth === 1) {
+      options.push(line);
+    }
+  }
+  return options;
+};
+
+// Each storage clean deletes every certificate that has been expired for 14
+// days together with its private key, and the next certificate then gets a
+// new key despite reuse_private_keys (Caddy cleans at every start and every
+// 24 hours by default). certmagic skips a clean while the last one is less
+// than storage_clean_interval old, so the beta cleans at most once a year.
+const STORAGE_CLEAN = /^storage_clean_interval (\S+)$/;
+const MIN_STORAGE_CLEAN_HOURS = 365 * 24;
+// Hours in a Caddy duration written as whole days or hours (365d, 8760h);
+// null for anything else, which this check does not try to read.
+const caddyDurationHours = (value) => {
+  const match = /^(\d+)(d|h)$/.exec(value);
+  if (!match) {
+    return null;
+  }
+  return Number(match[1]) * (match[2] === 'd' ? 24 : 1);
+};
+
 // How the private beta's Caddyfile may differ from production's: the API's
 // own settings name the two sites, each site keeps its TLS key on renewal,
-// and there is no ACME email (Caddy then asks Let's Encrypt only).
+// there is no ACME email (Caddy then asks Let's Encrypt only), and the
+// global options set storage_clean_interval.
 const BETA_DIFFERENCES =
-  'its sites named {$VEIL_ALLOWED_ORIGINS} and {$VEIL_S3_PUBLIC_ENDPOINT}, tls { reuse_private_keys } in each site and no email';
+  'its sites named {$VEIL_ALLOWED_ORIGINS} and {$VEIL_S3_PUBLIC_ENDPOINT}, tls { reuse_private_keys } in each site, no email and storage_clean_interval in the global options';
 const BETA_SITE_NAMES = new Map([
   ['{$VEIL_ALLOWED_ORIGINS} {', '{$CADDY_PUBLIC_HOSTNAME} {'],
   ['{$VEIL_S3_PUBLIC_ENDPOINT} {', '{$CADDY_S3_HOSTNAME} {'],
@@ -233,16 +278,27 @@ const productionShape = (caddyfile) =>
 const betaShape = (caddyfile) => {
   const lines = caddyLines(caddyfile);
   const shape = [];
+  // Nesting depth, and whether the open top-level block is the global options.
+  let depth = 0;
+  let global = false;
   for (let index = 0; index < lines.length; index += 1) {
-    if (
-      lines[index] === 'tls {' &&
-      lines[index + 1] === 'reuse_private_keys' &&
-      lines[index + 2] === '}'
-    ) {
+    const line = lines[index];
+    if (line === 'tls {' && lines[index + 1] === 'reuse_private_keys' && lines[index + 2] === '}') {
       index += 2;
       continue;
     }
-    shape.push(BETA_SITE_NAMES.get(lines[index]) ?? lines[index]);
+    if (global && depth === 1 && STORAGE_CLEAN.test(line)) {
+      continue;
+    }
+    if (line === '}') {
+      depth -= 1;
+    } else if (line === '{' || line.endsWith(' {')) {
+      if (depth === 0) {
+        global = line === '{' && index === 0;
+      }
+      depth += 1;
+    }
+    shape.push(BETA_SITE_NAMES.get(line) ?? line);
   }
   return shape;
 };
@@ -612,6 +668,17 @@ export function runPolicyChecks(rootDir) {
         `[${RULES.caddyBetaReusesKey}] Every site must keep its key on renewal (tls { reuse_private_keys }): ${BETA_CADDYFILE}${unpinnable.length > 0 ? ` (${unpinnable.map((site) => site.address).join(', ')})` : ''}`,
       );
     }
+    // A key is only reused while it is stored: a storage clean deletes it
+    // with any certificate expired for 14 days.
+    const cleans = caddyGlobalOptions(beta)
+      .map((line) => STORAGE_CLEAN.exec(line))
+      .filter(Boolean);
+    const hours = cleans.length === 1 ? caddyDurationHours(cleans[0][1]) : null;
+    if (hours === null || hours < MIN_STORAGE_CLEAN_HOURS) {
+      failures.push(
+        `[${RULES.caddyBetaReusesKey}] The global options must set storage_clean_interval once, to 365d or longer: a storage clean deletes a certificate expired for 14 days together with its key, and the next certificate gets a new one: ${BETA_CADDYFILE}`,
+      );
+    }
   }
 
   // Caddy reads {$NAME} from its own container's environment, and an unset
@@ -781,10 +848,10 @@ export const CLEAN_FIXTURE = {
   ].join('\n'),
   [CADDYFILE]: FIXTURE_CADDYFILE,
   // Production's with the beta's differences only.
-  [BETA_CADDYFILE]: FIXTURE_CADDYFILE.replace('\temail {$ACME_EMAIL}\n', '').replace(
-    'site {\n',
-    'site {\n\ttls {\n\t\treuse_private_keys\n\t}\n',
-  ),
+  [BETA_CADDYFILE]: FIXTURE_CADDYFILE.replace(
+    '\temail {$ACME_EMAIL}\n',
+    '\tstorage_clean_interval 365d\n',
+  ).replace('site {\n', 'site {\n\ttls {\n\t\treuse_private_keys\n\t}\n'),
   'docker-compose.demo.yml': [
     'services:',
     '  api:',
@@ -799,6 +866,24 @@ export const CLEAN_FIXTURE = {
 };
 
 const SEEDED_VIOLATIONS = [
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\tstorage_clean_interval 365d\n',
+        '',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        'storage_clean_interval 365d',
+        'storage_clean_interval 24h',
+      ),
+    },
+  },
   {
     rule: RULES.caddyBetaReusesKey,
     files: {

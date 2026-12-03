@@ -110,6 +110,7 @@ class SecureStorageService {
   static const _oneTimePrekeyPrefix = 'veil.crypto.opk.';
   static const _signedPrekeyPrefix = 'veil.crypto.spk.';
   static const _cryptoQueueKey = 'crypto-state';
+  static const _sessionTokensQueueKey = 'session-tokens';
   // Safety-number verifications of earlier builds, keyed by conversation
   // ("conversationId" or "conversationId:memberUserId"). Only read once, to
   // carry them into the identity pin table, then deleted.
@@ -283,15 +284,25 @@ class SecureStorageService {
     await _storage.write(key: _displayNameKey, value: displayName);
   }
 
-  Future<void> updateAccessTokens({
+  /// Stores a renewed token pair, unless a wipe has begun since
+  /// [unlessWipedSince] was read from [wipesBegun]. It shares one queue with
+  /// clearSession: a wipe that begins while the pair is being written
+  /// deletes all of it once the writes are done, and the pair never lands
+  /// after the wipe's delete. Returns whether the pair is stored and no wipe
+  /// has begun since.
+  Future<bool> updateAccessTokens({
     required String accessToken,
     String? refreshToken,
-  }) async {
-    await _storage.write(key: _accessTokenKey, value: accessToken);
-    if (refreshToken != null) {
-      await _storage.write(key: _refreshTokenKey, value: refreshToken);
-    }
-  }
+    required int unlessWipedSince,
+  }) =>
+      _cryptoQueue.synchronized(_sessionTokensQueueKey, () async {
+        if (_wipesBegun != unlessWipedSince) return false;
+        await _storage.write(key: _accessTokenKey, value: accessToken);
+        if (refreshToken != null) {
+          await _storage.write(key: _refreshTokenKey, value: refreshToken);
+        }
+        return _wipesBegun == unlessWipedSince;
+      });
 
   Future<StoredSession?> readSession() async {
     final accessToken = await _storage.read(key: _accessTokenKey);
@@ -333,14 +344,14 @@ class SecureStorageService {
 
   Future<void> clearPendingTransfer() => _storage.delete(key: _pendingTransferKey);
 
-  Future<void> clearSession() async {
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
-    await _storage.delete(key: _userIdKey);
-    await _storage.delete(key: _deviceIdKey);
-    await _storage.delete(key: _handleKey);
-    await _storage.delete(key: _displayNameKey);
-  }
+  Future<void> clearSession() => _cryptoQueue.synchronized(_sessionTokensQueueKey, () async {
+        await _storage.delete(key: _accessTokenKey);
+        await _storage.delete(key: _refreshTokenKey);
+        await _storage.delete(key: _userIdKey);
+        await _storage.delete(key: _deviceIdKey);
+        await _storage.delete(key: _handleKey);
+        await _storage.delete(key: _displayNameKey);
+      });
 
   Future<void> clearDeviceSecrets() async {
     await _storage.delete(key: _identityKey);

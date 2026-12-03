@@ -81,6 +81,11 @@ enum Signal {
   moneyAsk,
   giftAsk,
   codeAsk,
+
+  /// Veil's own move code (Move to a new phone) named and asked for, or
+  /// pointed at on the reader's screen: only the user's own new phone needs
+  /// it (P4, below a code ask: a child may be setting up a parent's phone).
+  moveCodeAsk,
   idAsk,
   remote,
 }
@@ -91,6 +96,7 @@ const actionSignals = {
   Signal.account,
   Signal.giftAsk,
   Signal.codeAsk,
+  Signal.moveCodeAsk,
   Signal.idAsk,
   Signal.remote,
   Signal.install,
@@ -274,6 +280,14 @@ final _enCodeHelp = englishPattern(enCodeHelp);
 final _enInvestPitch = englishPattern(enInvestPitch);
 final _enNotAccountNear = englishPattern(enNotAccountNear);
 final _enAccountWord = englishPattern(['account']);
+// A move screen with "code" at most six words before or after it, and no
+// other code's noun ("zip code") right before it.
+final _enMoveScreenCode = () {
+  final screen = '(?:${enMoveScreen.map(_phrase).join('|')})';
+  final code = '(?<!(?<![a-z])(?:${enOtherCodes.join('|')}) )code(?![a-z])';
+  return RegExp('(?<![a-z])$screen[^ ]*(?: [^ ]+){0,6}? $code|$code[^ ]*(?: [^ ]+){0,6}? $screen(?![a-z])');
+}();
+final _enCodeOnYours = englishPattern(enCodeOnYours);
 final _returnWords = '(?:${[...koReturnWords, ...enReturnWords].join('|')})';
 // A loss (-20%, 마이너스 20%) is no high return.
 // "25% monthly returns": a period word may stand between.
@@ -305,7 +319,20 @@ final _enAmount = RegExp(
 // (110123456789), as people often type them.
 final _digitGroups = RegExp(r'(?<![\d\-])(?:\d{10,14}|\d{2,8}(?:[\- ]\d{1,8}){0,4})(?!\d)');
 final _koPhoneShape = RegExp(r'^(?:01[016789][\- ]?\d{3,4}[\- ]?\d{4}|0\d{1,2}[\- ]\d{3,4}[\- ]\d{4})$');
-final _dateShape = RegExp(r'\d{4}-\d{1,2}-\d{1,2}');
+// A real year-month-day, a whole group of the run: account layouts such as
+// 3333-01-2345678 (Kakao Bank) or 123456-01-123456 (Post Office) are none.
+final _dateShape = RegExp(r'(?:^| )(?:19|20)\d{2}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?:$| )');
+// A hyphenated run with no bank word near it is an account only when an ask
+// sends money to it, and never a resident registration number, a list of
+// years or any phone number (+82-10-1234-5678 and 82-10-1234-5678 included).
+final _hyphenatedRun = RegExp(r'^\d{2,8}(?:-\d{1,8}){1,3}$');
+final _koreanPhoneNoPlus = RegExp(r'^82[\- ]?0?(?:1[016789]|[2-6]\d?)[\- ]?\d{3,4}[\- ]?\d{4}$');
+// "to 1234-5678-9012", "into my 1234-...": the run is where money goes.
+final _enToRun = RegExp(r'(?<![a-z])(?:to|into)(?: (?:this|that|my|the|our))?(?: (?:one|number|no|acct))?\.?:? ?$');
+final _enSendHere = englishPattern(enSendHere);
+final _enSendVerb = englishPattern(enSendVerbs);
+final _residentNumber = RegExp(r'^\d{6}-\d{7}$');
+final _years = RegExp(r'^(?:19|20)\d{2}(?:-(?:19|20)\d{2})+$');
 final _iban = RegExp(r'(?<![a-z0-9])[a-z]{2}\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,3})?(?![a-z0-9])');
 final _sortCode = RegExp(r'(?<![\d\-])\d{2}-\d{2}-\d{2}(?![\d\-])');
 final _eightDigits = RegExp(r'(?<![\d\-])\d{8}(?![\d\-])');
@@ -319,7 +346,25 @@ final _appFileName = RegExp(r'(?<![a-z0-9_\-])[a-z0-9_\-]+\.(?:apk|xapk|apks)(?!
 // A piece of the spaced view with its spaces and kept punctuation removed.
 String _compactOf(String spaced) => spaced.replaceAll(RegExp('[ .,!?:;\'"\\-/@£\$₩%]'), '');
 
-bool _hasAccountNumber(NormalizedText text) {
+/// Whether an ask sends money to the digit run [m]: a sending verb with the
+/// run as where it goes (the run with 로 after it, 여기로 넣어줘, "to" just
+/// before it, "transfer to this"). 확인해줘, 알려줘, "check" and "confirm" send
+/// nothing, and neither does 보내줘 alone ("send me the coupon number").
+bool _sendsMoneyTo(NormalizedText text, Match m) {
+  final spaced = text.spaced;
+  final after = _compactOf(spaced.substring(m.end));
+  final koPlace = after.startsWith('로') || after.startsWith('으로') || koSendHere.any(text.compact.contains);
+  if (koPlace && koSendVerbs.any(text.compact.contains)) return true;
+  final enPlace = _enToRun.hasMatch(spaced.substring(0, m.start)) || _english(text, _enSendHere);
+  return enPlace && _english(text, _enSendVerb);
+}
+
+/// Whether [text] holds an account number: a digit run with a bank or
+/// account word near it, or, when an ask sends money to it ([moneyNamed]:
+/// the text names money or an amount, or [_sendsMoneyTo]), a hyphenated run
+/// of 11 to 14 digits that is no phone, resident registration number or list
+/// of years.
+bool _hasAccountNumber(NormalizedText text, {required bool ask, required bool moneyNamed}) {
   final spaced = text.spaced;
   for (final m in _digitGroups.allMatches(spaced)) {
     final run = m[0]!.trim();
@@ -338,12 +383,28 @@ bool _hasAccountNumber(NormalizedText text) {
         koAccountWords.any(windowCompact.contains) ||
         _enAccountWord.hasMatch(window);
     if (bank) return true;
+    if (ask &&
+        digits.length >= 11 &&
+        _hyphenatedRun.hasMatch(run) &&
+        !_residentNumber.hasMatch(run) &&
+        !_years.hasMatch(run) &&
+        !_isWholePhone(run) &&
+        !_koreanPhoneNoPlus.hasMatch(run) &&
+        !(text.folded.contains('+$run') && _isWholePhone('+$run')) &&
+        (moneyNamed || _sendsMoneyTo(text, m))) {
+      return true;
+    }
   }
   for (final m in _iban.allMatches(spaced)) {
     final length = m[0]!.replaceAll(' ', '').length;
     if (length >= 15 && length <= 34) return true;
   }
   return _sortCode.hasMatch(spaced) && _eightDigits.hasMatch(spaced);
+}
+
+bool _isWholePhone(String run) {
+  final m = _phoneToCall.firstMatch(run);
+  return m != null && m.start == 0 && m.end == run.length;
 }
 
 bool _hasAmount(NormalizedText text) {
@@ -405,8 +466,76 @@ bool _startsWithKin(List<TextToken> tokens) {
     first = '$first${tokens[i + 1].text}';
   }
   // Called by name: the word alone or with the calling particle 아 or 야
-  // (아들아); 아빠한테 is about someone, not to them.
-  return koKin.any((k) => first == k || first == '$k아' || first == '$k야') || enKin.contains(first);
+  // (아들아), or glued to the claim (엄마나야); 아빠한테 is about someone, not
+  // to them.
+  return koKin.any((k) => first == k || first == '$k아' || first == '$k야') ||
+      enKin.contains(first) ||
+      _isGluedKinClaim(first);
+}
+
+final _gluePunctuation = RegExp(r'[.,!?~\-:;…·]');
+
+/// A kin word glued to the claim that it is me (엄마나야, 아빠저예요,
+/// 엄마!나야, 엄마딸이야).
+bool _isGluedKinClaim(String word) {
+  final w = word.replaceAll(_gluePunctuation, '');
+  return koKin.any((k) {
+    if (!w.startsWith(k)) return false;
+    final rest = w.substring(k.length);
+    return koMeClaim.contains(rest) || koGluedMeClaim.contains(rest);
+  });
+}
+
+bool _hasGluedKinClaim(NormalizedText t) => [...t.tokens, ...t.looseTokens].any((w) => _isGluedKinClaim(w.text));
+
+final _gluedAmount = RegExp('^[일이삼사오육칠팔구십백\\d]+[만천]원');
+
+/// 돈 glued in one word to a money verb or an ask after it (돈좀보내줘,
+/// 돈줘, 돈필요해, 돈을보내줘, 돈.좀.보내.줘, 돈오만원만), with nothing, a
+/// mark or one of [koMoneyGluedBefore] before it (급하게돈좀, 급해!돈줘,
+/// 나급하게돈필요해): 돈까스, 돈암동 and 사돈 are none.
+bool _hasGluedMoney(NormalizedText t) {
+  for (final token in [...t.tokens, ...t.looseTokens]) {
+    final w = token.text;
+    for (var at = w.indexOf('돈'); at >= 0; at = w.indexOf('돈', at + 1)) {
+      final before = w.substring(0, at);
+      if (before.isNotEmpty &&
+          isHangulSyllable(before.codeUnitAt(before.length - 1)) &&
+          !koMoneyGluedBefore.any(before.endsWith)) {
+        continue;
+      }
+      final after = w.substring(at + 1).replaceAll(_gluePunctuation, '');
+      final particle = after.startsWith('을') || after.startsWith('이');
+      for (final rest in [after, if (particle) after.substring(1)]) {
+        if (koMoneyGlued.any(rest.startsWith) || _gluedAmount.hasMatch(rest)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Veil's move code named, or a move screen named with 코드 just after it
+/// (no other code's noun right before it: 와이파이 코드) or "code" a few
+/// words from it. 코드 a programmer works on (코드 리뷰) is none.
+bool _hasMoveCode(NormalizedText t) {
+  final compact = t.compact;
+  bool codeWork(int after) => koCodeWork.any((w) => compact.startsWith(w, after));
+  for (final word in koMoveCode) {
+    for (var at = compact.indexOf(word); at >= 0; at = compact.indexOf(word, at + 1)) {
+      if (!codeWork(at + word.length)) return true;
+    }
+  }
+  if (_english(t, enMoveCode)) return true;
+  for (final screen in koMoveScreen) {
+    for (var at = compact.indexOf(screen); at >= 0; at = compact.indexOf(screen, at + 1)) {
+      final from = at + screen.length;
+      final code = compact.indexOf('코드', from);
+      if (code < 0 || code - from > koMoveCodeGap) continue;
+      final between = compact.substring(from, code);
+      if (!koOtherCodes.any(between.endsWith) && !codeWork(code + 2)) return true;
+    }
+  }
+  return _english(t, _enMoveScreenCode);
 }
 
 bool _hasDeviceStory(NormalizedText text) {
@@ -457,14 +586,38 @@ bool _hasAuthorityInWord(NormalizedText t) =>
     t.looseTokens.any((w) => koAuthorityInWord.hasMatch(w.text)) ||
     splitShortWords(t).any(koAuthorityInWord.hasMatch);
 
+// What the link checks read of [link]: the host and path it opens, and its
+// port, login and whether it hides its host (hasRiskyHost). Two links the
+// same in all of these get the same answers. Whether the host as written
+// holds a character outside ASCII is left out. Where the two readings
+// differ in it, the joined one folded full-width letters or full stops to
+// the plain ones a browser opens, so that host is read once, as the plain
+// host it opens; any other such host opens with an xn-- label, which reads
+// as hidden either way.
+(String, String, int?, String, bool) _readAs(FoundLink link) =>
+    (link.host, link.path, link.port, link.userInfo, link.hidesHost);
+
 /// Every signal in [text]. Links are read from the text before look-alike
-/// letters are folded, so a host written in Cyrillic stays odd.
+/// letters are folded, so a host written in Cyrillic stays odd. They are
+/// read twice: once with the characters that show nothing taken out, and
+/// once as the chat screen finds them (MessageText: the message as written,
+/// up to where [checkedPart] stops), where such a character still ends a
+/// word. A link of the second reading that the first did not read the same
+/// (see [_readAs]) is read too, so every link a tap can open is checked;
+/// its place is in the message as written.
 RiskSignals detectSignals(String text) {
-  final limited = text.length > maxCheckedLength ? text.substring(0, maxCheckedLength) : text;
-  final t = normalizeText(limited);
+  final part = checkedPart(text);
+  final checked = part.text;
+  final t = normalizeChecked(checked);
   final compact = t.compact;
-  final linkText = foldWidth(limited);
-  final links = findLinks(linkText);
+  final linkText = foldWidth(checked);
+  final joined = findLinks(linkText);
+  final read = {for (final l in joined) _readAs(l)};
+  final drawn = [
+    for (final l in findLinks(text.substring(0, part.end)))
+      if (!read.contains(_readAs(l))) l,
+  ];
+  final links = [...joined, ...drawn];
   final s = <Signal>{};
   void mark(Signal signal, bool present) {
     if (present) s.add(signal);
@@ -474,9 +627,12 @@ RiskSignals detectSignals(String text) {
   bool en(RegExp pattern) => _english(t, pattern);
 
   mark(Signal.ask, _hasAsk(t));
-  mark(Signal.money, ko(koMoney) || en(_enMoney));
+  mark(Signal.money, ko(koMoney) || _hasGluedMoney(t) || en(_enMoney));
   mark(Signal.amount, _hasAmount(t));
-  mark(Signal.account, _hasAccountNumber(t));
+  mark(
+    Signal.account,
+    _hasAccountNumber(t, ask: s.contains(Signal.ask), moneyNamed: s.contains(Signal.money) || s.contains(Signal.amount)),
+  );
   mark(Signal.thirdParty, ko(koThirdParty) || en(_enThirdParty));
   mark(
     Signal.secrecy,
@@ -512,15 +668,18 @@ RiskSignals detectSignals(String text) {
   mark(Signal.softShortener, links.any(isSoftShortLink));
   mark(Signal.lookalikeDomain, links.any((l) => isLookalikeHost(l.host)));
   mark(Signal.riskyHost, links.any(hasRiskyHost));
-  mark(Signal.officialDomain, allLinksOfficial(linkText, links));
+  // allLinksOfficial holds the places of [joined] against [linkText]; the
+  // links drawn have places in the message as written.
+  mark(Signal.officialDomain, allLinksOfficial(linkText, joined) && drawn.every(isOfficialLink));
 
-  mark(Signal.kin, ko(koKin) || en(_enKin));
+  mark(Signal.kin, ko(koKin) || _hasGluedKinClaim(t) || en(_enKin));
   mark(Signal.socialKin, ko(koSocialKin));
   mark(Signal.kinVocative, _startsWithKin(t.tokens) || _startsWithKin(t.looseTokens));
   mark(
     Signal.meClaim,
     [...t.tokens, ...t.looseTokens].any((w) => koMeClaim.contains(w.text)) ||
         splitShortWords(t).any(koMeClaim.contains) ||
+        _hasGluedKinClaim(t) ||
         en(_enMeClaim),
   );
   mark(Signal.deviceStory, _hasDeviceStory(t));
@@ -549,9 +708,13 @@ RiskSignals detectSignals(String text) {
 
   // Derived.
   final ask = s.contains(Signal.ask);
-  mark(Signal.moneyAsk, ask && (s.contains(Signal.money) || s.contains(Signal.amount)));
+  mark(Signal.moneyAsk, ask && (s.contains(Signal.money) || s.contains(Signal.amount) || s.contains(Signal.account)));
   mark(Signal.giftAsk, s.contains(Signal.gift) && (ask || s.contains(Signal.pinBack)));
   mark(Signal.codeAsk, s.contains(Signal.code) && ask);
+  mark(
+    Signal.moveCodeAsk,
+    _hasMoveCode(t) && (ask || koCodeOnYours.any(compact.contains) || en(_enCodeOnYours)),
+  );
   mark(Signal.idAsk, (s.contains(Signal.id) || s.contains(Signal.cardSecret)) && ask);
   mark(
     Signal.remote,

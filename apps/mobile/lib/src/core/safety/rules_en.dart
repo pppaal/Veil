@@ -62,6 +62,36 @@ const enPinBack = ['pin on the back', 'scratch'];
 const enCode = ['verification code', 'the code i sent you', '6-digit code', 'one-time code', 'otp'];
 const enMistake = ['sent it to you by mistake'];
 
+/// Veil's own move code (Settings, Move to a new phone), named. Only the
+/// user's own new phone needs it, so an ask for it from anyone is the
+/// account-takeover script. A bank's transfer code is none, and "move code"
+/// counts only after a determiner ("can you move code into utils" is a
+/// programmer's ask).
+final enMoveCode = RegExp(
+  r'(?<![a-z0-9])(?:(?:the|your|my|that|this|a) move ?code|connection ?code'
+  r'|(?<!(?:bank|wire|swift|money) )transfer ?code|code (?:from|on) your old phone)(?![a-z0-9])'
+  // "the transfer code for the bus pass" is some other thing's.
+  r'(?! for (?:the |a |our )?(?!veil|new|phone)[a-z])',
+);
+
+/// The move screens by name: with "code" a few words before or after they
+/// mean the move code.
+const enMoveScreen = ['move to a new phone', 'move from another phone', 'the move screen'];
+
+/// Other codes ("the zip code"): not the move code, even beside a move
+/// screen.
+const enOtherCodes = [
+  'zip', 'postal', 'post', 'area', 'promo', 'discount', 'coupon', 'invite', 'referral', 'wifi', 'door', 'source', //
+  'qr', 'dress',
+];
+
+/// Words that point at a code the reader can see ("the code on your ...
+/// screen"): with the move code named they ask for it.
+const enCodeOnYours = [
+  'code on your', 'code it shows', 'code that shows', 'code you see', "what's the code", 'what is the code', //
+  'code you got', "what's your", 'what is your',
+];
+
 /// A code that did not arrive, unless the reader's side is named.
 const enCodeTrouble = [
   "isn't coming", 'is not coming', 'not coming', "didn't get", "haven't got", "haven't received", //
@@ -129,6 +159,14 @@ const enFeeFirst = ['withdrawal fee'];
 
 /// A digit run near these is a parcel number, never an account.
 const enNotAccountNear = ['tracking'];
+
+/// Verbs that send money somewhere: with the run as where it goes ("send it
+/// to 1234-5678-9012", "transfer to this"), a digit run with no bank word
+/// near it is the account.
+const enSendVerbs = ['send', 'transfer', 'wire', 'pay', 'deposit'];
+
+/// Where money goes, named before the run ("to this one").
+const enSendHere = ['to this', 'into this', 'to that', 'into that'];
 
 /// Number words an amount may be written in.
 const enNumberWords = [

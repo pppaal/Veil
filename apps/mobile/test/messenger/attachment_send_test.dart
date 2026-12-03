@@ -14,6 +14,7 @@ import 'package:veil_mobile/src/features/attachments/domain/attachment_rules.dar
 import 'package:veil_mobile/src/features/attachments/domain/outgoing_attachment.dart';
 import 'package:veil_mobile/src/features/conversations/data/conversation_models.dart';
 import 'package:veil_mobile/src/features/conversations/data/messenger/attachment_media_service.dart';
+import 'package:veil_mobile/src/features/conversations/data/messenger/retry_policy.dart';
 import 'package:veil_mobile/src/features/conversations/data/veil_messenger_controller.dart';
 
 import '../support/async_wait.dart';
@@ -655,6 +656,30 @@ void main() {
       expect(relay.uploadTickets.toSet(), hasLength(1));
       await waitFor(() => bob.controller.messagesFor(conv).length == 2);
       expect((await latestAt(bob)).attachment!.attachmentId, relay.uploadTickets.first);
+    });
+
+    test('answered 502 by the storage after an outage still spends the budget: the fifth such answer fails it',
+        () async {
+      await deliver(alice, bob, 'outage next');
+      // Six PUTs get no response while the home server restarts; then the
+      // storage answers each one 502.
+      relay.failUploads = 6;
+      relay.uploadStatuses.addAll(List.filled(8, 502));
+      await alice.controller.sendAttachment(conversationId: conv, attachment: await file(alice, 'k.pdf', pdfBytes('k')));
+      Future<PendingMessageRecord> record() async => (await alice.cache.readPendingMessages()).single;
+
+      // A resume drains at once, as a reconnect does, not on the backoff.
+      await waitFor(() async {
+        if ((await record()).state == MessageDeliveryState.failed) return true;
+        await alice.controller.handleAppResumed();
+        return false;
+      }, timeout: const Duration(seconds: 20), reason: 'the upload never failed');
+      final failed = await record();
+      expect(failed.state, MessageDeliveryState.failed);
+      expect(failed.answeredFailures, maxAutomaticRetryAttempts);
+      expect(relay.blobPuts, 6 + maxAutomaticRetryAttempts,
+          reason: 'the PUTs that got no response spent nothing, each 502 one attempt');
+      expect(relay.uploadedBlobs, isEmpty);
     });
 
     test('is found again by its id and digest after a restart mid-upload; no path is stored', () async {

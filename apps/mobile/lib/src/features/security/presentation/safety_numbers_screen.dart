@@ -18,6 +18,7 @@ import '../../../shared/presentation/veil_ui.dart';
 import '../../conversations/data/conversation_models.dart';
 import '../../conversations/data/messenger/identity_trust.dart';
 import '../../conversations/presentation/peer_names.dart';
+import '../../safety/presentation/verify_confirm.dart';
 import '../domain/safety_numbers.dart';
 import 'safety_number_cards.dart';
 import 'safety_number_dialogs.dart';
@@ -246,7 +247,10 @@ class _SafetyNumbersScreenState extends ConsumerState<SafetyNumbersScreen> {
         : '/safety-numbers/${change.conversationId}';
   }
 
-  Future<void> _markVerified(SafetyDetailData data) async {
+  // Never one tap: the user confirms first ([asked] once they did), told
+  // plainly where the other side may be a scammer with their own code.
+  Future<void> _markVerified(SafetyDetailData data, {bool asked = false}) async {
+    if (!asked && !await _confirmVerify(data) || !mounted) return;
     VeilHaptics.medium();
     final pin = data.pin!;
     await ref.read(identityTrustProvider).markVerified(pin.userId, pin.deviceId, pin.identityKey);
@@ -293,6 +297,10 @@ class _SafetyNumbersScreenState extends ConsumerState<SafetyNumbersScreen> {
     await _reload();
   }
 
+  Future<bool> _confirmVerify(SafetyDetailData data) => confirmMarkVerified(context,
+      peer: data.titleIn(ref.read(peerNamesProvider), widget.conversationId),
+      careful: verifyNeedsCare(ref, conversationId: widget.conversationId, userId: data.peer.userId, handle: data.peer.handle));
+
   // The tap that opens this is not the approval: the user must affirm, next
   // to the new number, that they compared it out of band.
   Future<void> _confirmReverification(SafetyDetailData data) async {
@@ -331,10 +339,13 @@ class _SafetyNumbersScreenState extends ConsumerState<SafetyNumbersScreen> {
     );
     switch (outcome) {
       case SafetyQrVerification.verified:
+        // A match proves both phones see the same keys, not who is on the
+        // other one: the scammer's own code matches too.
+        if (!await _confirmVerify(data) || !mounted) return;
         if (change != null) {
           await _acceptChange(change, reverified: true);
         } else {
-          await _markVerified(data);
+          await _markVerified(data, asked: true);
         }
       case SafetyQrVerification.mismatch:
         VeilHaptics.medium();
@@ -403,7 +414,11 @@ class _SafetyNumbersScreenState extends ConsumerState<SafetyNumbersScreen> {
           }
           final data = snapshot.data!;
           if (data is SafetyGroupListData) {
-            return _buildGroupList(context, data, names);
+            return SafetyGroupList(
+              data: data,
+              names: names,
+              onOpen: (member) => _openAndReload(_memberLocation(widget.conversationId, member.userId)),
+            );
           }
           return _buildDetail(context, data as SafetyDetailData, names);
         },
@@ -423,33 +438,6 @@ class _SafetyNumbersScreenState extends ConsumerState<SafetyNumbersScreen> {
         expanded: false,
         onPressed: _reload,
       ),
-    );
-  }
-
-  // A row per member; only the verified ones are labelled, as Signal labels
-  // only the positive state in a list. No footer.
-  Widget _buildGroupList(BuildContext context, SafetyGroupListData data, PeerNames names) {
-    final l10n = AppLocalizations.of(context);
-    if (data.members.isEmpty) {
-      return VeilEmptyState(title: l10n.safetyNumbersNoMembersTitle);
-    }
-    return ListView(
-      children: [
-        VeilGroup(
-          inset: 68,
-          children: [
-            for (final member in data.members)
-              VeilRow(
-                leading: VeilAvatar(name: names.memberTitle(member), seed: member.handle),
-                title: names.memberTitle(member),
-                // Under a name, the handle; never the handle twice.
-                subtitle: names.memberName(member) == null ? null : '@${member.handle}',
-                trailing: data.verifiedUserIds.contains(member.userId) ? const SafetyVerifiedMark(chevron: true) : null,
-                onTap: () => _openAndReload(_memberLocation(widget.conversationId, member.userId)),
-              ),
-          ],
-        ),
-      ],
     );
   }
 

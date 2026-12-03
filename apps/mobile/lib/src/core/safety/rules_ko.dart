@@ -29,7 +29,10 @@ const koParticlesAfterEither = <String>{
 const koKin = ['엄마', '어머니', '엄빠', '아빠', '아버지', '아들', '딸', '할머니', '할아버지'];
 const koSocialKin = ['언니', '오빠', '누나', '형', '이모', '삼촌', '고모'];
 const koGreetings = {'안녕'};
-const koMeClaim = {'나야', '나예요', '저예요', '나에요'};
+const koMeClaim = {'나야', '나예요', '저예요', '나에요', '저에요', '난데', '나얌'};
+
+/// Claims that count only glued to a family word (엄마딸이야).
+const koGluedMeClaim = {'딸이야', '아들이야', '딸이에요', '아들이에요', '딸이예요', '아들이예요'};
 const koPhoneWords = ['휴대폰', '핸드폰', '핸폰'];
 const koPhoneTrouble = ['고장', '망가', '깨졌', '액정', '떨어뜨', '잃어버', '분실', '수리', '침수'];
 
@@ -46,6 +49,13 @@ const koCallAvoid = ['통화가안돼', '통화는안돼', '통화가못해', '�
 
 // Pattern 2: money.
 const koMoney = ['송금', '입금', '대신결제', '결제좀', '계좌번호', '이계좌로', '예금주', '돈', '이체'];
+
+/// What may follow 돈 glued in one word (돈좀보내줘, 돈줘, 돈필요해): a money
+/// verb or an ask, never 까스, 가스 or 암동.
+const koMoneyGlued = ['좀', '쫌', '줘', '보내', '부쳐', '빌려', '꿔', '필요', '급해', '이체', '송금', '입금', '만원', '부탁'];
+
+/// What may stand before 돈 glued in one word (급하게돈, 나돈좀, 급한데돈).
+const koMoneyGluedBefore = ['급하게', '급히', '급해', '급한데', '나', '저', '내', '제'];
 const koUrgency = ['급해', '급하게', '급한', '당장', '지금당장', '오늘안에', '빨리좀'];
 const koSecrecy = ['비밀로', '말하지마', '비밀유지'];
 
@@ -116,6 +126,33 @@ const koCodeReaderSide = [
   '번호로갔', '번호로보냈', '번호로받', '번호로바꿨', '문자오면', '오면알려',
 ];
 const koMistake = ['잘못보냈'];
+
+/// Veil's own move code named (이동 코드, 옮기기 코드), read on the compact
+/// view. 연결 코드 is left out: 코드 is also a power cord. 옮기는 코드 and
+/// 옮길 코드 alone are a programmer's ask (파일 옮기는 코드 좀 짜줘): they
+/// count only after a move screen ([koMoveScreen]).
+const koMoveCode = ['이동코드', '옮기기코드'];
+
+/// Moving to a new phone (새 폰으로 옮기기, 기기 이동, the English screen
+/// name): with 코드 at most [koMoveCodeGap] letters after it, the move code
+/// is meant.
+const koMoveScreen = [
+  '새폰으로옮기', '새폰으로이동', '새기기로옮기', '새기기로이동', '새휴대폰으로옮기', '새핸드폰으로옮기', '새휴대폰으로이동', //
+  '새핸드폰으로이동', '기기이동', '폰옮기기', '계정옮기', 'movetoanewphone', 'movefromanotherphone',
+];
+const koMoveCodeGap = 12;
+
+/// Another code right before 코드 (와이파이 코드, 쿠폰 코드): not the move
+/// code, even after a move screen.
+const koOtherCodes = ['와이파이', 'wifi', '우편', '쿠폰', '할인', '초대', '현관', '도어', '프로모', '추천', '소스', '선물', '바'];
+
+/// What a programmer does to code (코드 리뷰, 코드 짜줘): after 코드, no move
+/// code is meant.
+const koCodeWork = ['리뷰', '짜', '작성', '수정', '고쳐', '커밋', '돌려', '실행', '빌드', '테스트', '정리'];
+
+/// Words that point at a code the reader can see (뜨는 코드, 코드 뭐야):
+/// with the move code named they ask for it.
+const koCodeOnYours = ['뜨는코드', '나온코드', '나오는코드', '보이는코드', '코드뭐', '코드몇'];
 
 // Pattern 5: ID and card details.
 const koId = [
@@ -202,7 +239,9 @@ const koFeeFirst = ['출금수수료', '출금하려면수수료', '세금먼저
 
 // Account numbers.
 /// Bank names that are no everyday word, counted alone.
-const koDistinctiveBanks = ['신한', '농협', '카카오뱅크', '토스뱅크', '케이뱅크', 'sc제일', 'im뱅크', 'kb', 'ibk', 'nh'];
+const koDistinctiveBanks = [
+  '신한', '농협', '카카오뱅크', '토스뱅크', '케이뱅크', '카뱅', '케뱅', '토뱅', 'sc제일', 'im뱅크', 'kb', 'ibk', 'nh', //
+];
 
 /// Bank names that are everyday words (우리, 하나, 국민), counted only when
 /// joined to 은행, 뱅크, 금고 or 예금.
@@ -212,6 +251,13 @@ const koAccountWords = ['예금주', '계좌'];
 
 /// A digit run near these is a parcel or order number, never an account.
 const koNotAccountNear = ['운송장', '송장', '택배', '주문번호'];
+
+/// Where money goes (여기로 보내줘), read on the compact view: with one of
+/// [koSendVerbs], a digit run with no bank word near it is the account.
+const koSendHere = ['여기로', '이쪽으로', '이리로', '요기로', '이계좌로', '이번호로'];
+
+/// Verbs that send money somewhere.
+const koSendVerbs = ['보내', '넣어', '부쳐', '쏴', '입금', '이체', '송금'];
 
 /// Counter words after 만 or 천 that make a number no amount (5천 걸음).
 const koCounters = [

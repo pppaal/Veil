@@ -415,9 +415,9 @@ describe('AuthService', () => {
     });
 
     it('rotates a token issued before tokens carried their family, and still catches its replay', async () => {
-      // The mobile app cannot log in again without its refresh token, so a
-      // pre-upgrade token must keep working once, and its replay must still
-      // revoke the family.
+      // A refused refresh token costs the phone a fresh device-key sign-in
+      // (and older builds cannot do one), so a pre-upgrade token must keep
+      // working once, and its replay must still revoke the family.
       const { service, store, registerAndLogin } = setup();
       const { registered } = await registerAndLogin('legacytoken');
       const [familyId] = (await store.getJson<string[]>(

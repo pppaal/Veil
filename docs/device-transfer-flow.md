@@ -65,6 +65,28 @@ character preview of the auth key alone was cheap to collide. The auth key has
 been verified as a 32-byte Ed25519 key before the fingerprint is computed, so
 the concatenation is unambiguous.
 
+## The person who has the code
+
+Everything above guards against a stolen token or a second claim; none of it
+helps when the user hands the code over themselves. The classic takeover is
+a call or message from someone posing as support or family: "open Move to a
+new phone, send me the code, then type in the code I send back and approve".
+The scammer's new phone then holds the account for good, and writes to the
+user's contacts as them. The old phone's app says, under the code and in
+red, never to share it, that no one from Veil will ask for it, and to use it
+only with the new phone in your hand. Approve first asks "Is the new phone
+in your hand right now?", with No focused, and only Yes goes on to the
+fingerprint and Move account (`confirmTransferApproval`). Neither Yes nor
+Move account takes a tap while its dialog opens and for half a second after
+(`OpeningHold`), so a double tap on the button before it decides nothing. A
+chat's composer will not send a draft that holds the code, as copied
+(`VEIL_TRANSFER::...`), as shown or typed off it (two UUIDs together, with
+`::`, a space, a line break or nothing between), or either UUID of the code
+this phone has open on its own (its two lines sent in two messages), and
+keeps the draft (`containsTransferCode`, `draftHoldsTransferCode`). These
+are words and a question: a user coached through every step still hands the
+account over (docs/threat-model.md).
+
 ## Approval needs the old device's key, not only its token
 
 Approving hands the account to the claimant's keys for good, so a bearer

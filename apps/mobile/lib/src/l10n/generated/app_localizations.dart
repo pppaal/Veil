@@ -2458,12 +2458,6 @@ abstract class AppLocalizations {
   /// **'Verify the new number?'**
   String get safetyNumbersReverifyDialogTitle;
 
-  /// No description provided for @safetyNumbersReverifyDialogBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Do this only after comparing it with {peer} in person or on a call.'**
-  String safetyNumbersReverifyDialogBody(String peer);
-
   /// No description provided for @safetyNumbersReverifyAffirm.
   ///
   /// In en, this message translates to:
@@ -2499,6 +2493,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Review'**
   String get safetyNumbersReviewChange;
+
+  /// Title of the dialog every Mark as verified and every matching pasted code opens first; name is the contact's name or @handle.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark {name} as verified?'**
+  String safetyVerifyConfirmTitle(String name);
+
+  /// Body of the verify dialog for a saved or known contact.
+  ///
+  /// In en, this message translates to:
+  /// **'Do this only after comparing the numbers with {name} in person or on a call.'**
+  String safetyVerifyConfirmBody(String name);
+
+  /// Body of the verify dialog for a new or changed account, a message request, or a chat under a family-claim or look-alike banner.
+  ///
+  /// In en, this message translates to:
+  /// **'A code or number someone sends you can\'t prove who they are. Verify only with their phone in front of you, or on a call to the number you already have.'**
+  String get safetyVerifyCareful;
+
+  /// Checkbox the careful verify dialog needs ticked before Mark as verified works.
+  ///
+  /// In en, this message translates to:
+  /// **'I saw their phone or called the number I already have'**
+  String get safetyVerifyAffirm;
 
   /// No description provided for @profileTitle.
   ///
@@ -2715,6 +2733,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy code'**
   String get deviceTransferCopyPayload;
+
+  /// Danger line under the transfer code on the old phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Never share this code: no one from Veil will ask for it. Use it only with your new phone in your hand.'**
+  String get deviceTransferOldNeverShare;
+
+  /// Dialog Approve opens first on the old phone; No cancels.
+  ///
+  /// In en, this message translates to:
+  /// **'Is the new phone in your hand right now?'**
+  String get deviceTransferInHandTitle;
+
+  /// No description provided for @deviceTransferInHandBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t approve a phone you can\'t see.'**
+  String get deviceTransferInHandBody;
+
+  /// No description provided for @deviceTransferInHandNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get deviceTransferInHandNo;
+
+  /// No description provided for @deviceTransferInHandYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get deviceTransferInHandYes;
 
   /// No description provided for @deviceTransferStatusNeedsApi.
   ///
@@ -3256,6 +3304,48 @@ abstract class AppLocalizations {
   /// **'Verify'**
   String get chatVerifyAction;
 
+  /// Action of the family-claim banner; opens a sheet of ways to check it's really them.
+  ///
+  /// In en, this message translates to:
+  /// **'How to check'**
+  String get chatHowToCheckAction;
+
+  /// Title of the sheet the family-claim banner's How to check opens.
+  ///
+  /// In en, this message translates to:
+  /// **'How to check it\'s them'**
+  String get chatHowToCheckTitle;
+
+  /// No description provided for @chatHowToCheckCall.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Call them on the number you already have, not one from this chat.'**
+  String get chatHowToCheckCall;
+
+  /// No description provided for @chatHowToCheckMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Or message them in a chat you know is theirs.'**
+  String get chatHowToCheckMessage;
+
+  /// No description provided for @chatHowToCheckCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'3. Then compare safety numbers while you talk.'**
+  String get chatHowToCheckCompare;
+
+  /// Button at the foot of the How to check sheet; opens the safety number page.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare safety numbers'**
+  String get chatHowToCheckCompareAction;
+
+  /// Line over the composer when the draft holds the transfer code (either half of the code this phone has open counts); the draft is kept and not sent.
+  ///
+  /// In en, this message translates to:
+  /// **'This is your transfer code. Don\'t send it to anyone.'**
+  String get chatTransferCodeRefused;
+
   /// Line under a message that says it is from family.
   ///
   /// In en, this message translates to:
@@ -3285,6 +3375,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Asks for a verification code. Don\'t share it.'**
   String get riskLineCode;
+
+  /// Line under a message that asks for the transfer code from Move to a new phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks for your transfer code. Don\'t share it.'**
+  String get riskLineTransferCode;
 
   /// Line under a message that asks for ID or card details.
   ///

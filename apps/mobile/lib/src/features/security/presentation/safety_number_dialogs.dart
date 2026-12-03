@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/veil_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../safety/presentation/opening_hold.dart';
 import '../domain/safety_numbers.dart';
 import 'safety_number_cards.dart';
 
 /// Asks the user to affirm, next to the new number, that they compared it
-/// out of band; pops true only with that affirmation.
+/// out of band; pops true only with that affirmation. A changed number is
+/// where a scammer who took the account would ask to be verified again, so
+/// it says that nothing they send proves who they are. Neither the box nor
+/// the yes takes a tap while it opens (OpeningHold).
 class SafetyReverifyDialog extends StatefulWidget {
   const SafetyReverifyDialog({super.key, required this.peer, required this.number});
 
@@ -21,7 +25,9 @@ class _SafetyReverifyDialogState extends State<SafetyReverifyDialog> {
   bool _compared = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => OpeningHold(builder: _build);
+
+  Widget _build(BuildContext context, bool armed) {
     final l10n = AppLocalizations.of(context);
     return AlertDialog(
       title: Text(l10n.safetyNumbersReverifyDialogTitle),
@@ -30,12 +36,14 @@ class _SafetyReverifyDialogState extends State<SafetyReverifyDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.safetyNumbersReverifyDialogBody(widget.peer)),
+            Text(l10n.safetyVerifyCareful),
             const SizedBox(height: VeilSpace.md),
             SafetyNumberCard(groups: formatSafetyNumber(widget.number)),
             CheckboxListTile(
               value: _compared,
-              onChanged: (value) => setState(() => _compared = value ?? false),
+              onChanged: (value) {
+                if (armed) setState(() => _compared = value ?? false);
+              },
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(l10n.safetyNumbersReverifyAffirm(widget.peer)),
@@ -49,7 +57,7 @@ class _SafetyReverifyDialogState extends State<SafetyReverifyDialog> {
           child: Text(l10n.safetyNumbersCancel),
         ),
         TextButton(
-          onPressed: _compared ? () => Navigator.of(context).pop(true) : null,
+          onPressed: armed && _compared ? () => Navigator.of(context).pop(true) : null,
           child: Text(l10n.safetyNumbersReverifyAccept),
         ),
       ],

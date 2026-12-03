@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/veil_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/presentation/veil_ui.dart';
+import '../../conversations/data/conversation_models.dart';
+import '../../conversations/presentation/peer_names.dart';
+import 'safety_number_view_data.dart';
 
 // The parts of the safety number page: who it is about and the number.
 // Plain parts on the page: no card around either.
@@ -156,6 +159,42 @@ class SafetyCodeButtons extends StatelessWidget {
       children: [
         TextButton(key: const ValueKey('safety-copy-code'), onPressed: onCopy, child: Text(l10n.safetyNumbersCopyCode)),
         TextButton(key: const ValueKey('safety-paste-code'), onPressed: onPaste, child: Text(l10n.safetyNumbersScanAction)),
+      ],
+    );
+  }
+}
+
+/// A group's page: a row per other member, and only the verified ones
+/// labelled, as Signal labels only the positive state in a list. No
+/// footer; with no other member, the title alone. A tap opens [onOpen].
+class SafetyGroupList extends StatelessWidget {
+  const SafetyGroupList({super.key, required this.data, required this.names, required this.onOpen});
+
+  final SafetyGroupListData data;
+  final PeerNames names;
+  final void Function(GroupMember member) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (data.members.isEmpty) {
+      return VeilEmptyState(title: AppLocalizations.of(context).safetyNumbersNoMembersTitle);
+    }
+    return ListView(
+      children: [
+        VeilGroup(
+          inset: 68,
+          children: [
+            for (final member in data.members)
+              VeilRow(
+                leading: VeilAvatar(name: names.memberTitle(member), seed: member.handle),
+                title: names.memberTitle(member),
+                // Under a name, the handle; never the handle twice.
+                subtitle: names.memberName(member) == null ? null : '@${member.handle}',
+                trailing: data.verifiedUserIds.contains(member.userId) ? const SafetyVerifiedMark(chevron: true) : null,
+                onTap: () => onOpen(member),
+              ),
+          ],
+        ),
       ],
     );
   }

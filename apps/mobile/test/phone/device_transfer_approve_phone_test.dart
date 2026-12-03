@@ -38,9 +38,23 @@ void main() {
     final approve = find.widgetWithText(FilledButton, en.deviceTransferApproveClaim);
     final dialog = find.byType(AlertDialog);
 
+    // No: the new phone is not in the user's hand, and nothing is approved.
+    await tester.tap(approve);
+    await pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    expect(find.text(en.deviceTransferInHandTitle), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('transfer-in-hand-no')));
+    await pumpFrames(tester, frames: 3);
+    expect(dialog, findsNothing);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    expect(claim.approved, isFalse, reason: 'No approves nothing');
+
     // Cancel: the claim was read, and nothing was approved.
     await tester.tap(approve);
     await pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    // Each yes waits while its dialog opens and a moment after.
+    await pumpFrames(tester, frames: 6);
+    await tester.tap(find.byKey(const ValueKey('transfer-in-hand-yes')));
+    await pumpFrames(tester, frames: 6);
     expect(find.text(en.deviceTransferApproveTitle), findsOneWidget);
     expect(find.text(en.deviceTransferApproveBody(claim.claimantFingerprint)), findsOneWidget);
     await tester.tap(find.text(en.commonCancel));
@@ -53,6 +67,10 @@ void main() {
     // Move account: the approval is signed and the relay takes it.
     await tester.tap(approve);
     await pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    // Each yes waits while its dialog opens and a moment after.
+    await pumpFrames(tester, frames: 6);
+    await tester.tap(find.byKey(const ValueKey('transfer-in-hand-yes')));
+    await pumpFrames(tester, frames: 6);
     await tester.tap(find.byKey(const ValueKey('transfer-approve-confirm')));
     await pumpUntil(tester, () => claim.approved);
     await pumpUntil(tester, () => find.text(en.deviceTransferStatusClaimApproved).evaluate().isNotEmpty);

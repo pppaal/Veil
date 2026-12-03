@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veil_mobile/src/features/chat/presentation/chat_room_screen.dart';
+import 'package:veil_mobile/src/features/safety/presentation/verify_confirm.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_number_cards.dart';
 import 'package:veil_mobile/src/features/security/presentation/safety_numbers_screen.dart';
 import 'package:veil_mobile/src/l10n/generated/app_localizations.dart';
@@ -294,6 +295,14 @@ void main() {
         await tester.dragUntilVisible(mark, find.byType(Scrollable).last, const Offset(0, -200));
         await pumpFrames(tester, frames: 2);
         await tester.tap(mark);
+        // Past the dialog's opening and the moment its yes waits after it.
+        await pumpFrames(tester, frames: 6);
+        // One tap only asks; Mark as verified in the dialog verifies.
+        expect(await world.messenger.isUserVerified(priyaId), isFalse);
+        final affirm = find.byKey(SafetyVerifyConfirmDialog.affirmKey);
+        if (affirm.evaluate().isNotEmpty) await tester.tap(affirm);
+        await pumpFrames(tester, frames: 2);
+        await tester.tap(find.byKey(SafetyVerifyConfirmDialog.confirmKey));
         await pumpFrames(tester, frames: 3);
         await awaitSafetyNumber(tester);
         expect(await world.messenger.isUserVerified(priyaId), isTrue);

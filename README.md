@@ -217,7 +217,7 @@ builds the APK, so you need no Flutter install.
 - The app has no calls, voice messages, stories, stickers or assistant
 - English only, one design system:
   [docs/mobile-design-system.md](docs/mobile-design-system.md)
-- Refresh on 401 in the API client
+- Refresh on 401 in the API client; a refused refresh token is replaced by a fresh device-key login
 - Release builds fail loudly when `keystore.properties` is missing
 - iOS deployment target 14.0, R8 proguard rules, removed cydia probe
 
@@ -311,7 +311,9 @@ deploy preflight against the CI beta fixture and uploads release
 evidence as workflow artifacts. The android-build job keeps the APK it
 builds for 7 days: a debug build for `localhost`, or a profile build for
 your beta server when the repository variables `VEIL_BETA_API_BASE_URL`
-and `VEIL_BETA_REALTIME_URL` are set
+and `VEIL_BETA_REALTIME_URL` are set. With the owner's beta key in the
+Actions secrets, that profile build (except a pull request's) is signed
+with it and is not debuggable, so each new APK installs over the last
 ([`docs/android-beta-today.md`](docs/android-beta-today.md)).
 
 ---

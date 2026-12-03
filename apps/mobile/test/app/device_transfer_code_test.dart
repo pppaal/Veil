@@ -54,6 +54,61 @@ void main() {
     });
   });
 
+  // RX3: the composer refuses a draft that holds the code, in either form.
+  group('a move code in a message', () {
+    const session = '8b6f0c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d';
+    const token = 'c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84';
+
+    test('is found as copied, as shown, or typed off with spaces and breaks', () {
+      for (final text in [
+        'VEIL_TRANSFER::$session::$token',
+        'my code is VEIL_TRANSFER::$session::$token thanks',
+        'veil_transfer::anything',
+        transferCodeForDisplay('VEIL_TRANSFER::$session::$token'),
+        'code: $session ::\n$token',
+        '${session.toUpperCase()}::${token.toUpperCase()}',
+        '8b6f0c1e-2d3a-4f5b- 9c7d-1e2f3a4b5c6d::c47d2e19-8a3b-4f60-b915-2e7a0d6c3f84',
+        // Read out or typed off it, the "::" is often dropped.
+        '$session $token',
+        '$session\n$token',
+        'the code is $session and $token',
+      ]) {
+        expect(containsTransferCode(text), isTrue, reason: text);
+      }
+    });
+
+    test('everyday text, one id, or a safety code is not one', () {
+      for (final text in [
+        'see you at 6',
+        'what is the code for the door',
+        'send me the code it shows',
+        'session $session',
+        _claimId,
+        'C++::std::string',
+        'ratio 10::20',
+        '$session, then a long while later, $token',
+      ]) {
+        expect(containsTransferCode(text), isFalse, reason: text);
+      }
+    });
+
+    // The two lines sent in two messages: either id of the code this phone
+    // has open is a code on its own.
+    test('either id of the open code is one on its own', () {
+      for (final text in [
+        'session $session',
+        'it says ${token.toUpperCase()}',
+        '${session.substring(0, 18)} ${session.substring(18)}'
+      ]) {
+        expect(containsTransferCode(text, openParts: [session, token]), isTrue, reason: text);
+        expect(containsTransferCode(text), isFalse, reason: '$text with no code open');
+      }
+      // No code open, or one too short to be an id, matches nothing.
+      expect(containsTransferCode('see you at 6', openParts: [null, null]), isFalse);
+      expect(containsTransferCode('see you at 6', openParts: ['6', 'you']), isFalse);
+    });
+  });
+
   group('TransferClaimCode', () {
     // Real glyphs (the probe's Roboto under `monospace`), not the test
     // font's squares, so widths are near a phone's.

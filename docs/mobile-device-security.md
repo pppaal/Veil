@@ -54,7 +54,8 @@ The local conversation cache is protected with an app-layer encrypted-at-rest wr
 - legacy plaintext cache files are migrated in place to an encrypted database on first open
 - SQLite startup enables `secure_delete`, `foreign_keys`, `trusted_schema = OFF`, `temp_store = MEMORY`, and WAL mode
 - cache directories are marked out of iCloud backup on iOS
-- wiping local device state rotates away the cache key and clears cached rows
+- wiping local device state rotates away the cache key and clears cached rows, then re-encrypts the emptied database under the key derived from the new cache key (`PRAGMA rekey`, with WAL switched off for it), so the next session's data survives a restart
+- a database file the derived key cannot read (one left under a deleted key, if the app stopped mid-wipe) is deleted with its `-wal` and `-shm` files at open, and a fresh one is created
 
 This is still a private-beta posture, not an audited secure database design.
 

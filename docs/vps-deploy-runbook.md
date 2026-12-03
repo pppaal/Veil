@@ -238,8 +238,13 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec api \
 3. **Redis append-only 파일 끄기.** 이 릴리스의 compose 는 Redis 를
    `--appendonly no --save "60 1"` 로 띄웁니다 (이유는
    [metadata-retention.md](metadata-retention.md)). 그냥 재배포하면 Redis 가
-   AOF 를 읽지 않고 빈 상태로 떠서 모든 모바일 기기가 로그아웃됩니다. 재배포
-   전에 살아 있는 키를 스냅샷으로 옮기고, 재배포 후 AOF 를 지우세요:
+   AOF 를 읽지 않고 빈 상태로 떠서 refresh 토큰, 진행 중인 로그인 challenge,
+   기기 이전 claim, 그룹 키 배포, rate-limit 카운터가 모두 사라집니다. 이
+   릴리스의 앱은 refresh 가 거절되면 기기 인증 키로 스스로 다시 로그인하므로
+   사용자는 알아채지 못하지만, 진행 중이던 기기 이전은 처음부터 다시 해야
+   하고, 이전 빌드의 앱은 새 APK 로 업데이트할 때까지 서버에 접속하지
+   못합니다. 재배포 전에 살아 있는 키를 스냅샷으로 옮기고, 재배포 후 AOF 를
+   지우세요:
 
    ```bash
    REDIS_PASSWORD=$(grep '^REDIS_PASSWORD=' .env.prod | cut -d= -f2-)

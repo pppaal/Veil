@@ -115,7 +115,10 @@ class RealtimeEventRouter {
   void _onServerDisconnect() {
     _connected = false;
     if (_session.isClosed || _session.authed == null || _recovery != null) return;
-    final epoch = _epoch;
+    _scheduleRecovery(_epoch);
+  }
+
+  void _scheduleRecovery(int epoch) {
     _recovery = Timer(_recoveryDelay, () => unawaited(_recover(epoch)));
     final doubled = _recoveryDelay * 2;
     _recoveryDelay = doubled > _maxRecoveryDelay ? _maxRecoveryDelay : doubled;
@@ -126,8 +129,14 @@ class RealtimeEventRouter {
     final session = _session.authed;
     if (epoch != _epoch || _session.isClosed || session == null || _connected) return;
     final fresh = await _refreshAccessToken(session.accessToken);
-    // Null: the session cannot be refreshed, which the sign-out path owns.
-    if (fresh == null || epoch != _epoch || _session.isClosed || _session.authed == null || _connected) return;
+    if (epoch != _epoch || _session.isClosed || _session.authed == null || _connected) return;
+    // Null while still signed in: the refresh failed for a passing reason
+    // (no network, the relay restarting). A session that cannot come back
+    // is signed out by the session controller, which ends these tries.
+    if (fresh == null) {
+      if (_recovery == null) _scheduleRecovery(epoch);
+      return;
+    }
     // The refreshed session also reaches applyToken; connecting here does
     // not wait for it.
     _connectWith(fresh);

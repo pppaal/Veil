@@ -20,6 +20,22 @@ const CURRENT = 'lib-x3dh-x25519-aes256gcm-v4';
 const READ_STATE_SOURCE =
   'apps/mobile/lib/src/features/conversations/data/messenger/read_state_service.dart';
 const RETIRED = 'lib-x25519-aes256gcm-v3';
+const RETRY_POLICY_SOURCE =
+  'apps/mobile/lib/src/features/conversations/data/messenger/retry_policy.dart';
+const OUTBOX_SOURCE =
+  'apps/mobile/lib/src/features/conversations/data/messenger/outbox_service.dart';
+// The lines of retry_policy.dart the gateway entry relies on.
+const RETRY_POLICY_LINES = [
+  'const _gatewayStatuses = {502, 503, 504, 520, 521, 522, 523, 524, 530};',
+  'bool shouldRetryAutomatically(Object error, int answeredFailures) {',
+  '  if (error is VeilApiException && _relayOutOfReach(error)) {',
+  '    return true;',
+  '  }',
+  '}',
+  'PendingMessageRecord afterFailedAttempt(PendingMessageRecord record, Object error) {',
+  '  final answeredFailures = outOfReach ? record.answeredFailures : record.answeredFailures + 1;',
+  '}',
+];
 const RULE_CHECKER_SOURCE = 'apps/mobile/lib/src/core/safety/rule_risk_checker.dart';
 
 // A tree every rule accepts: the code each STALE_STATEMENTS entry relies on,
@@ -40,6 +56,9 @@ const CLEAN = {
   'apps/mobile/pubspec.yaml': 'dependencies:\n  image_picker: 1.2.4\n',
   [READ_STATE_SOURCE]: 'class ReadStateService extends ChangeNotifier {}\n',
   [RULE_CHECKER_SOURCE]: 'class RuleRiskChecker implements MessageRiskChecker {}\n',
+  [RETRY_POLICY_SOURCE]: `${RETRY_POLICY_LINES.join('\n')}\n`,
+  [OUTBOX_SOURCE]:
+    'final failed = afterFailedAttempt(latest, error, now: now, errorMessage: formatUserFacingError(error));\n',
   'apps/api/src/modules/auth/auth.module.ts': '',
   'apps/api/src/modules/users/users.module.ts': '',
   'README.md': [
@@ -198,6 +217,8 @@ test('each stale statement fails while its code stands', () => {
     'mobile-text-only':
       '- Sending attachments is switched off: `kAttachmentsEnabled` is false because the app has no file picker.',
     'scam-checks-called-ai': '• AI scam detection warns you before you reply.',
+    'gateway-statuses-spend-attempts':
+      '- The 5-attempt limit (mobile) applies only to failures the relay answered: a 5xx, 408, 409 or 429.',
   };
   assert.deepEqual(Object.keys(statements).sort(), STALE_STATEMENTS.map(({ id }) => id).sort());
   for (const [id, statement] of Object.entries(statements)) {
@@ -366,6 +387,64 @@ test('while the scam checks are rules on the phone, no document calls them AI', 
   assert.match(
     failures[0],
     /scam-checks-called-ai: .* no longer shows that the scam and look-alike checks/,
+  );
+});
+
+test('while gateway statuses retry outside the attempt limit, no document puts every 5xx under it', () => {
+  // What docs/message-flow.md said after retry_policy.dart stopped counting
+  // a gateway's answer for a relay that is down.
+  const said = [
+    '- The 5-attempt limit (mobile) applies only to failures the relay answered: a 5xx, 408, 409 or 429, or an attachment upload dropped mid-stream.',
+    '  - The relay refused the send with a permanent error, or (mobile) answered with a retryable error on 5 attempts in a row.',
+    'After five attempts that each got a 5xx the message is failed.',
+  ];
+  for (const sentence of said) {
+    const failures = failuresOf(RULES.staleStatement, { 'docs/message-flow.md': `${sentence}\n` });
+    assert.ok(
+      failures.some((failure) =>
+        failure.startsWith(`[${RULES.staleStatement}] gateway-statuses-spend-attempts:`),
+      ),
+      sentence,
+    );
+  }
+  // What the documents say instead passes, and so does a 5xx with no attempt limit.
+  assert.deepEqual(
+    failuresOf(RULES.staleStatement, {
+      'docs/message-flow.md': [
+        "  - The relay refused the send with a permanent error, or (mobile) answered with a retryable error on 5 attempts in a row, not counting a gateway's answer for a relay that is down (502, 503, 504, 520-524, 530) except on a blob upload.",
+        '- The 5-attempt limit (mobile) applies only to failures the relay answered: a 5xx other than those gateway statuses, 408, 409 or 429.',
+        '- The web client retries a 5xx until the relay accepts the envelope.',
+        '',
+      ].join('\n'),
+    }),
+    [],
+  );
+  // Without the gateway statuses, with them under the limit, or with every
+  // attempt counted against it, the entry guards nothing, and fails.
+  const withoutLine = (index) =>
+    `${RETRY_POLICY_LINES.filter((_, line) => line !== index).join('\n')}\n`;
+  for (const policy of [
+    withoutLine(0),
+    withoutLine(2),
+    withoutLine(7),
+    // The count goes up whatever the failure was.
+    `${RETRY_POLICY_LINES.join('\n').replace('outOfReach ? record.answeredFailures : ', '')}\n`,
+  ]) {
+    const failures = failuresOf(RULES.staleStatement, { [RETRY_POLICY_SOURCE]: policy });
+    assert.equal(failures.length, 1, failures.join('\n'));
+    assert.match(
+      failures[0],
+      /gateway-statuses-spend-attempts: .*retry_policy\.dart no longer shows that the phone retries a gateway's 502/,
+    );
+  }
+  // An outbox that checks the budget against every attempt again.
+  const failures = failuresOf(RULES.staleStatement, {
+    [OUTBOX_SOURCE]: 'final isTransient = shouldRetryAutomatically(error, latest.retryCount);\n',
+  });
+  assert.equal(failures.length, 1, failures.join('\n'));
+  assert.match(
+    failures[0],
+    /gateway-statuses-spend-attempts: .*outbox_service\.dart no longer shows that the phone retries a gateway's 502/,
   );
 });
 

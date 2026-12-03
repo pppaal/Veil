@@ -18,7 +18,8 @@ import 'package:veil_mobile/src/features/conversations/data/messenger/retry_poli
 import '../support/messenger_services_fixture.dart';
 
 /// POST /messages, recording what was sent in which order. A send waits
-/// for [gate] when one is set, and fails with [failures] for the ids there.
+/// for [gate] when one is set, and fails with [failures] for the ids there,
+/// or with the first of [answers], whatever its id.
 /// A send of an id in [stalled] goes over the real transport to a relay
 /// that never answers, so it times out as a slow relay makes it.
 class _RelayApi extends VeilApiClient {
@@ -33,9 +34,14 @@ class _RelayApi extends VeilApiClient {
 
   final List<String> sent = [];
   final Map<String, Object> failures = {};
+  // What the next sends meet, in order.
+  final List<Object> answers = [];
   final Set<String> stalled = {};
   // While set, every send fails as an unreachable network makes it.
   bool offline = false;
+  // While set, every send is answered with this status, as a gateway in
+  // front of a relay that is down answers it.
+  int? gatewayStatus;
   Completer<void>? gate;
   int _order = 0;
 
@@ -43,7 +49,9 @@ class _RelayApi extends VeilApiClient {
   Future<Map<String, dynamic>> sendMessage(String accessToken, Map<String, dynamic> body) async {
     final clientMessageId = body['clientMessageId'] as String;
     sent.add(clientMessageId);
+    if (answers.isNotEmpty) throw answers.removeAt(0);
     if (offline) throw VeilApiException('The server is unreachable.', code: 'network_unavailable');
+    if (gatewayStatus case final status?) throw VeilApiException('Request failed: HTTP $status', statusCode: status);
     if (stalled.remove(clientMessageId)) return super.sendMessage(accessToken, body);
     await gate?.future;
     final failure = failures.remove(clientMessageId);
@@ -237,6 +245,125 @@ void main() {
     await services.outbox.drain(ignoreRetrySchedule: true);
     expect(services.outbox.hasPendingWork, isFalse);
     expect(services.store.messagesOf('conv-1').single.id, 'srv-c-offline');
+  });
+
+  test('a send behind a run of gateway answers (530, 502) stays queued and goes out once the relay answers again',
+      () async {
+    // The home server sleeps behind a Cloudflare tunnel: the edge answers
+    // 530, then 502 while the relay boots.
+    services.outbox.restore([_pending('c-asleep', second: 1)]);
+    api.gatewayStatus = 530;
+    for (var attempt = 0; attempt < maxAutomaticRetryAttempts + 2; attempt++) {
+      await services.outbox.drain(ignoreRetrySchedule: true);
+    }
+    api.gatewayStatus = 502;
+    await services.outbox.drain(ignoreRetrySchedule: true);
+    expect(api.sent, hasLength(maxAutomaticRetryAttempts + 3));
+    expect(services.store.messagesOf('conv-1').single.deliveryState, MessageDeliveryState.pending,
+        reason: 'still queued, not "Not sent"');
+    expect(services.outbox.nextRetryAt('conv-1'), isNotNull);
+
+    // The relay is back: the next automatic drain (the sweep, a reconnect)
+    // sends it, no tap needed.
+    api.gatewayStatus = null;
+    await services.outbox.drain(ignoreRetrySchedule: true);
+    expect(services.outbox.hasPendingWork, isFalse);
+    expect(services.store.messagesOf('conv-1').single.id, 'srv-c-asleep');
+  });
+
+  group('the attempt budget counts only failures the relay answered', () {
+    // Caddy's answer while the relay restarts, no response at all, and the
+    // relay's own answers.
+    final gateway = VeilApiException('Request failed: HTTP 502', statusCode: 502);
+    final offline = VeilApiException('The server is unreachable.', code: 'network_unavailable');
+    VeilApiException answered(int status) => VeilApiException('Request failed: HTTP $status', statusCode: status);
+    MessageDeliveryState stateOf() => services.store.messagesOf('conv-1').single.deliveryState;
+
+    // One attempt per drain, each sent now rather than on its backoff.
+    Future<void> attempts(int count) async {
+      for (var attempt = 0; attempt < count; attempt++) {
+        await services.outbox.drain(ignoreRetrySchedule: true);
+      }
+    }
+
+    test('a home server restart (six 502s) and then a 429 leave the message queued, its retry scheduled', () async {
+      services.outbox.restore([_pending('c-restart', second: 1)]);
+      api.answers.addAll([for (var attempt = 0; attempt < 6; attempt++) gateway, answered(429)]);
+      final started = DateTime.now();
+
+      await attempts(7);
+      expect(api.sent, hasLength(7));
+      expect(stateOf(), MessageDeliveryState.pending, reason: 'one failure the relay answered, not "Not sent"');
+      final retry = services.outbox.nextRetryAt('conv-1');
+      expect(retry, isNotNull);
+      expect(retry!.difference(started), greaterThanOrEqualTo(const Duration(seconds: 30)),
+          reason: 'the backoff grew with every attempt through the outage');
+
+      // Four more answered failures spend the budget: the fifth fails it.
+      api.answers.addAll([answered(500), answered(429), answered(500)]);
+      await attempts(3);
+      expect(stateOf(), MessageDeliveryState.pending);
+      api.answers.add(answered(500));
+      await attempts(1);
+      expect(stateOf(), MessageDeliveryState.failed);
+      expect(services.outbox.nextRetryAt('conv-1'), isNull);
+      expect(api.sent, hasLength(11));
+    });
+
+    test('six sends with no response and then a 500 leave it queued; answered failures add up across outages',
+        () async {
+      services.outbox.restore([_pending('c-offline', second: 1)]);
+      api.answers.addAll([for (var attempt = 0; attempt < 6; attempt++) offline, answered(500)]);
+
+      await attempts(7);
+      expect(stateOf(), MessageDeliveryState.pending, reason: 'one failure the relay answered, not "Not sent"');
+      expect(services.outbox.nextRetryAt('conv-1'), isNotNull);
+
+      // Three more answered, another outage, and one more: five answered in
+      // all, so the message fails.
+      api.answers.addAll([answered(500), answered(500), answered(500), offline, gateway, answered(500)]);
+      await attempts(5);
+      expect(stateOf(), MessageDeliveryState.pending);
+      await attempts(1);
+      expect(stateOf(), MessageDeliveryState.failed);
+      expect(api.sent, hasLength(13));
+    });
+
+    test('five answered failures in a row with no outage fail it, as before', () async {
+      services.outbox.restore([_pending('c-refused', second: 1)]);
+      api.answers.addAll([for (var attempt = 0; attempt < 5; attempt++) answered(500)]);
+
+      await attempts(4);
+      expect(stateOf(), MessageDeliveryState.pending);
+      expect(services.outbox.nextRetryAt('conv-1'), isNotNull);
+      await attempts(1);
+      expect(stateOf(), MessageDeliveryState.failed);
+      expect(services.outbox.nextRetryAt('conv-1'), isNull);
+
+      await attempts(1);
+      expect(api.sent, hasLength(5), reason: 'a failed message waits for the user');
+    });
+
+    test('a manual retry of a failed message gives it the whole budget again', () async {
+      services.outbox.restore([_pending('c-again', second: 1)]);
+      api.answers.addAll([for (var attempt = 0; attempt < 5; attempt++) answered(500)]);
+      await attempts(5);
+      expect(stateOf(), MessageDeliveryState.failed);
+
+      api.answers.addAll([for (var attempt = 0; attempt < 5; attempt++) answered(500)]);
+      final retried = DateTime.now();
+      await services.outbox.retry('conv-1');
+      expect(stateOf(), MessageDeliveryState.pending, reason: 'the retry starts a new budget');
+      final retry = services.outbox.nextRetryAt('conv-1');
+      expect(retry, isNotNull);
+      expect(retry!.difference(retried), lessThan(const Duration(seconds: 2)), reason: 'and the backoff starts over');
+
+      await attempts(3);
+      expect(stateOf(), MessageDeliveryState.pending);
+      await attempts(1);
+      expect(stateOf(), MessageDeliveryState.failed);
+      expect(api.sent, hasLength(10));
+    });
   });
 
   test('a rejection the relay would repeat fails the message for the user', () async {

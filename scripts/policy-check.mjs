@@ -23,6 +23,8 @@ const EXCEPTION_FILTER = 'apps/api/src/common/filters/api-exception.filter.ts';
 const APP_LOGGER = 'apps/api/src/common/logger/app-logger.service.ts';
 const API_MAIN = 'apps/api/src/main.ts';
 const CADDYFILE = 'infra/caddy/Caddyfile';
+const GITATTRIBUTES = '.gitattributes';
+const API_DOCKERFILE = 'apps/api/Dockerfile';
 
 // Rule ids prefix every failure so the self-test can tell that a seeded
 // violation was caught by the rule it targets, not by accident.
@@ -41,7 +43,23 @@ const RULES = {
   caddyKeepsViewerHeaders: 'caddy-keeps-viewer-headers',
   corsThroughSharedOptions: 'cors-through-shared-options',
   noDatabaseDumps: 'no-database-dumps',
+  caddyEnvForwarded: 'caddy-env-forwarded',
+  lfLineEndings: 'lf-line-endings',
+  entrypointStripsCr: 'entrypoint-strips-cr',
 };
+
+// Files read inside Linux containers. Git for Windows checks text out with
+// CRLF by default, and a CRLF shell script cannot even start there, so
+// .gitattributes must pin each of these patterns to eol=lf.
+const LF_PATTERNS = [
+  '*.sh',
+  'Dockerfile',
+  'Caddyfile',
+  '*.yml',
+  '*.yaml',
+  '.env*.example',
+  '*.conf',
+];
 
 // Deployment files: every root docker-compose*.yml and everything under
 // infra/.
@@ -71,6 +89,97 @@ const reverseProxyBlocks = (caddyfile) =>
     }
     return caddyfile.slice(start, end - 1);
   });
+
+// Every environment variable the Caddyfile reads: {$NAME} and {$NAME:default}
+// when the file is loaded, {env.NAME} at runtime. Comments are skipped.
+const caddyfileVariables = (caddyfile) => {
+  const code = caddyfile
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+    .join('\n');
+  const names = [
+    ...[...code.matchAll(/\{\$([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}/g)].map((match) => match[1]),
+    ...[...code.matchAll(/\{env\.([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((match) => match[1]),
+  ];
+  return [...new Set(names)].sort();
+};
+
+// The services of a compose file, each with the lines of its block. Enough
+// YAML for compose files: block mappings by indentation, comments skipped.
+const composeServices = (source) => {
+  const lines = source.split('\n');
+  const indentOf = (line) => line.length - line.trimStart().length;
+  const meaningful = (line) => line.trim() !== '' && !line.trim().startsWith('#');
+  const start = lines.findIndex((line) => /^services:\s*(#.*)?$/.test(line));
+  if (start === -1) {
+    return [];
+  }
+  const services = [];
+  let serviceIndent = null;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!meaningful(line)) {
+      continue;
+    }
+    const indent = indentOf(line);
+    if (indent === 0) {
+      break;
+    }
+    serviceIndent ??= indent;
+    if (indent === serviceIndent) {
+      const name = /^\s*["']?([\w.-]+)["']?\s*:/.exec(line)?.[1] ?? '';
+      services.push({ name, lines: [] });
+    } else if (services.length > 0) {
+      services.at(-1).lines.push(line);
+    }
+  }
+  return services;
+};
+
+// The names a service's `environment` sets, in map or list form.
+const serviceEnvironment = (service) => {
+  const names = new Set();
+  const indentOf = (line) => line.length - line.trimStart().length;
+  const keyIndent = Math.min(...service.lines.map(indentOf));
+  const at = service.lines.findIndex(
+    (line) => indentOf(line) === keyIndent && /^\s*environment\s*:/.test(line),
+  );
+  if (at === -1) {
+    return names;
+  }
+  const inline = service.lines[at].replace(/^\s*environment\s*:\s*/, '').replace(/\s#.*$/, '');
+  if (inline.startsWith('{') || inline.startsWith('[')) {
+    for (const match of inline.matchAll(/["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*[:=,\]}]/g)) {
+      names.add(match[1]);
+    }
+    return names;
+  }
+  for (const line of service.lines.slice(at + 1)) {
+    if (line.trim().startsWith('#')) {
+      continue;
+    }
+    // A list may sit at the key's own indent (`environment:` then `- A=1`).
+    if (
+      indentOf(line) < keyIndent ||
+      (indentOf(line) === keyIndent && !line.trimStart().startsWith('-'))
+    ) {
+      break;
+    }
+    const entry = /^\s*(?:-\s*)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*(?:[:=]|$)/.exec(line);
+    if (entry) {
+      names.add(entry[1]);
+    }
+  }
+  return names;
+};
+
+// A service runs Caddy when its image is Caddy's or it mounts the Caddyfile.
+const runsCaddy = (service) =>
+  service.lines.some(
+    (line) =>
+      /^\s*image\s*:\s*["']?(?:[\w.-]+(?::\d+)?\/)*caddy(?:[:@][^\s"']*)?["']?\s*$/.test(line) ||
+      /Caddyfile/.test(line),
+  );
 
 export function runPolicyChecks(rootDir) {
   const failures = [];
@@ -363,6 +472,66 @@ export function runPolicyChecks(rootDir) {
         `[${RULES.caddyKeepsViewerHeaders}] Caddy must not replace the API's ${override[1]} (use ?${override[1]} for a default): ${CADDYFILE}`,
       );
     }
+
+    // Caddy reads {$NAME} from its own container's environment, and an unset
+    // one becomes empty: `email {$ACME_EMAIL}` with no ACME_EMAIL is a parse
+    // error, so Caddy never starts. --env-file only feeds compose's ${...},
+    // so every compose service that runs Caddy must list each name under
+    // environment (env_file is not read here).
+    const variables = caddyfileVariables(caddyfile);
+    const composeTargets = [
+      ...composeFiles.map((name) => join(rootDir, name)),
+      ...collectFiles(INFRA_DIR).filter((file) => /\.ya?ml$/.test(file)),
+    ];
+    let caddyServices = 0;
+    for (const file of composeTargets) {
+      for (const service of composeServices(readFileSync(file, 'utf8')).filter(runsCaddy)) {
+        caddyServices += 1;
+        const environment = serviceEnvironment(service);
+        const missing = variables.filter((name) => !environment.has(name));
+        if (missing.length > 0) {
+          failures.push(
+            `[${RULES.caddyEnvForwarded}] The ${service.name} service must pass ${missing.join(', ')} (read by ${CADDYFILE}) in its environment: ${display(file)}`,
+          );
+        }
+      }
+    }
+    if (caddyServices === 0) {
+      failures.push(
+        `[${RULES.caddyEnvForwarded}] No compose service runs ${CADDYFILE}, so its variables cannot be checked`,
+      );
+    }
+  }
+
+  // A Windows checkout writes CRLF unless .gitattributes pins LF, and a CRLF
+  // docker-entrypoint.sh stops the API container from starting.
+  if (!existsSync(join(rootDir, GITATTRIBUTES))) {
+    failures.push(`[${RULES.lfLineEndings}] ${GITATTRIBUTES} is missing`);
+  } else {
+    const attributes = readFileSync(join(rootDir, GITATTRIBUTES), 'utf8');
+    for (const pattern of LF_PATTERNS) {
+      const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp(`^${escaped}[ \\t].*\\beol=lf\\b`, 'm').test(attributes)) {
+        failures.push(
+          `[${RULES.lfLineEndings}] ${GITATTRIBUTES} must keep ${pattern} at LF (${pattern} text eol=lf)`,
+        );
+      }
+    }
+  }
+
+  // Clones made before .gitattributes still have a CRLF entrypoint, so the
+  // image strips the carriage returns before the script is ever run.
+  const dockerfile = readTarget(API_DOCKERFILE);
+  if (dockerfile !== null) {
+    const strip = /^RUN\b.*\bsed\s+-i\s+(["'])s\/\\r\$\/\/\1\s+docker-entrypoint\.sh\b/m.exec(
+      dockerfile,
+    );
+    const start = /^(?:CMD|ENTRYPOINT)\b.*docker-entrypoint\.sh/m.exec(dockerfile);
+    if (!strip || (start && start.index < strip.index)) {
+      failures.push(
+        `[${RULES.entrypointStripsCr}] The image must strip CR from docker-entrypoint.sh before running it (RUN sed -i 's/\\r$//' docker-entrypoint.sh): ${API_DOCKERFILE}`,
+      );
+    }
   }
 
   return failures;
@@ -402,8 +571,34 @@ export const CLEAN_FIXTURE = {
   [LOGGING_INTERCEPTOR]: "logger.info('request.completed', { route: routeTemplate(request) });\n",
   [EXCEPTION_FILTER]: "logger.warn('request.rejected', { route: routeTemplate(request) });\n",
   [ENV_SCHEMA]: 'VEIL_ENABLE_SWAGGER: envBoolean(false),\n',
-  'docker-compose.prod.yml': 'services:\n  postgres:\n    image: postgres:16-alpine\n',
+  'docker-compose.prod.yml': [
+    'services:',
+    '  postgres:',
+    '    image: postgres:16-alpine',
+    '  caddy:',
+    '    image: caddy:2-alpine',
+    '    environment:',
+    '      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL required}',
+    '    volumes:',
+    '      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro',
+    '',
+  ].join('\n'),
+  [GITATTRIBUTES]: [
+    '* text=auto eol=lf',
+    ...LF_PATTERNS.map((pattern) => `${pattern} text eol=lf`),
+    '',
+  ].join('\n'),
+  [API_DOCKERFILE]: [
+    'WORKDIR /workspace/apps/api',
+    "RUN sed -i 's/\\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh",
+    'CMD ["./docker-entrypoint.sh"]',
+    '',
+  ].join('\n'),
   [CADDYFILE]: [
+    '{',
+    '\temail {$ACME_EMAIL}',
+    '}',
+    '',
     'site {',
     '\treverse_proxy api:3000 {',
     '\t\theader_up -CF-Connecting-IP',
@@ -422,6 +617,44 @@ export const CLEAN_FIXTURE = {
 };
 
 const SEEDED_VIOLATIONS = [
+  {
+    rule: RULES.caddyEnvForwarded,
+    files: {
+      'docker-compose.prod.yml': CLEAN_FIXTURE['docker-compose.prod.yml'].replace(
+        '      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL required}\n',
+        '      CADDY_PUBLIC_HOSTNAME: ${CADDY_PUBLIC_HOSTNAME}\n',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyEnvForwarded,
+    files: {
+      [CADDYFILE]: `${CLEAN_FIXTURE[CADDYFILE]}{$CADDY_S3_HOSTNAME} {\n\treverse_proxy minio:9000 {\n\t\theader_up -CF-Connecting-IP\n\t}\n}\n`,
+    },
+  },
+  {
+    rule: RULES.caddyEnvForwarded,
+    files: { 'docker-compose.prod.yml': 'services:\n  postgres:\n    image: postgres:16-alpine\n' },
+  },
+  {
+    rule: RULES.lfLineEndings,
+    files: { [GITATTRIBUTES]: CLEAN_FIXTURE[GITATTRIBUTES].replace('*.sh text eol=lf\n', '') },
+  },
+  {
+    rule: RULES.lfLineEndings,
+    files: {
+      [GITATTRIBUTES]: CLEAN_FIXTURE[GITATTRIBUTES].replace('*.sh text eol=lf', '*.sh text'),
+    },
+  },
+  {
+    rule: RULES.entrypointStripsCr,
+    files: {
+      [API_DOCKERFILE]: CLEAN_FIXTURE[API_DOCKERFILE].replace(
+        "sed -i 's/\\r$//' docker-entrypoint.sh && ",
+        '',
+      ),
+    },
+  },
   {
     rule: RULES.noDatabaseDumps,
     files: {

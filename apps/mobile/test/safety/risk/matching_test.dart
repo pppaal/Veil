@@ -129,4 +129,140 @@ void main() {
     expect(signals('코인 수익률 마이너스 20%'), isNot(contains(Signal.highReturn)));
     expect(signals('코인 수익률 20%'), contains(Signal.highReturn));
   });
+
+  test('account layouts of every major bank are accounts, while dates, phone numbers and ID numbers are not', () {
+    Set<Signal> signals(String text) => detectSignals(text).present;
+
+    // A year-month-day is a date only as a whole group: Kakao Bank, KB, IBK
+    // and Post Office layouts hold a date-like run and are still accounts.
+    for (final text in [
+      '카카오뱅크 3333-01-2345678 여기로 보내줘',
+      '국민은행 123456-78-901234 여기로 보내줘',
+      '기업은행 123-123456-01-012 여기로 보내줘',
+      '우체국예금 123456-01-123456 여기로 보내줘',
+    ]) {
+      expect(signals(text), containsAll([Signal.account, Signal.moneyAsk]), reason: text);
+    }
+    // An account and an ask are a money ask.
+    expect(signals('신한 110-123-456789 여기로 보내줘'), contains(Signal.moneyAsk));
+    // The short names are banks: an unbroken run beside one is an account.
+    for (final bank in ['카뱅', '케뱅', '토뱅']) {
+      expect(signals('$bank 100012345678'), contains(Signal.account), reason: bank);
+    }
+    expect(signals('100012345678'), isNot(contains(Signal.account)));
+    // A hyphenated run of 11 to 14 digits with no bank word is an account
+    // when an ask sends money to it, and never without one.
+    expect(signals('우리 1002-123-456789 여기로 보내줘'), contains(Signal.account));
+    expect(signals('1002-123-456789'), isNot(contains(Signal.account)));
+    for (final text in [
+      '1234-5678-9012 로 보내줘',
+      '3333-01-2345678 여기로 보내줘',
+      '123-456789-01234 이쪽으로 넣어줘',
+      '급하게 5만원만 1234-5678-9012 보내줘',
+      'Can you transfer it to 1234-5678-9012?',
+    ]) {
+      expect(signals(text), containsAll([Signal.account, Signal.moneyAsk]), reason: text);
+    }
+    // An ask about a reference number sends no money: 확인해줘, 알려줘,
+    // "check", "confirm", and 보내줘 with no place to send it to.
+    for (final text in [
+      "Order 1234-5678-9012 hasn't arrived, can you check it urgently?",
+      '예약번호 1234-5678-901 급하게 확인해줘',
+      'My flight confirmation is 1234-567-8901, can you check in for me asap?',
+      'Booking ref 1234-5678-901, can you confirm it asap?',
+      '보험 증권번호 1234-5678-901 급하게 보내줘',
+      '고객번호 1234-56-7890123 급하게 알려줘',
+      '급해 쿠폰번호 1234-5678-9012 보내줘',
+      '기프티콘 바코드 1234-5678-9012 급하게 보내줘',
+      '접수번호 2024-123-45678 빨리좀 알려줘',
+      '카드 승인번호 1234-5678-901 급하게 확인해줘',
+      '엄마 급해 내 학생증 번호 2024-1234-567 알려줘',
+      '1234-5678-9012 로 전화줘 급해',
+    ]) {
+      expect(signals(text), isNot(contains(Signal.account)), reason: text);
+      expect(signals(text), isNot(contains(Signal.moneyAsk)), reason: text);
+    }
+    // A Korean phone number with its country code and no "+" is a phone.
+    for (final text in ['82-10-1234-5678 로 급하게 보내줘', '82-2-1234-5678 로 급하게 송금해줘']) {
+      expect(signals(text), isNot(contains(Signal.account)), reason: text);
+    }
+    // Dates, phone numbers, ID numbers and years stay none, ask or not.
+    for (final text in [
+      '2024-05-17 10 30 회의록 보내줘',
+      '2024-5-7 14 30 일정 알려줘',
+      '010-1234-5678 로 전화줘',
+      '+82-10-1234-5678 로 연락줘',
+      '1-800-123-4567 로 전화해 주세요',
+      '900101-1234567 확인해줘',
+      '2019-2020-2021 자료 보내줘',
+      '택배 운송장 6012-3456-7890 확인해줘',
+    ]) {
+      expect(signals(text), isNot(contains(Signal.account)), reason: text);
+    }
+  });
+
+  test('돈 glued to an ask counts, while 돈까스 and 돈암동 do not, and a glued family opener is one', () {
+    Set<Signal> signals(String text) => detectSignals(text).present;
+
+    for (final text in [
+      '급해 돈줘', '돈좀보내줘 급해', '급하게돈좀보내줄수있어?', '나급하게돈필요해 보내줘', '돈빌려줘', //
+      '돈쫌보내줘', '돈을보내줘', '돈이필요해 보내줘', '급한데돈좀보내줘', '돈부탁해', '돈오만원만보내줘', //
+      '급해!돈좀보내줘', '급해,돈줘', '돈.좀.보내.줘', '돈-좀-보내줘',
+    ]) {
+      expect(signals(text), contains(Signal.moneyAsk), reason: text);
+    }
+    for (final text in [
+      '돈까스 먹자', '돈암동 가는 중', '돈가스 좀 시켜줘', '사돈 좀 만나줘', '돈줄이 막혔대', 'ㅋㅋ돈까스 좀 사줘', //
+      '사돈이필요하대', '내돈내산 후기',
+    ]) {
+      expect(signals(text), isNot(contains(Signal.money)), reason: text);
+    }
+
+    for (final text in ['엄마나야', '아빠저예요', '안녕 엄마나야', '엄마난데', '엄마저에요', '엄마,나야', '엄마!나야', '엄마딸이야']) {
+      expect(signals(text), containsAll([Signal.kin, Signal.kinVocative, Signal.meClaim]), reason: text);
+    }
+    expect(signals('엄마나 아빠한테 물어봐'), isNot(contains(Signal.kinVocative)));
+  });
+
+  test("an ask for Veil's move code is a move-code ask, and talk of moving phones is not", () {
+    Set<Signal> signals(String text) => detectSignals(text).present;
+
+    for (final text in [
+      '새 폰으로 옮기는 코드 보내줘',
+      '이동 코드 알려줘',
+      'Veil 설정에서 새 폰으로 옮기기 누르고 코드 보내줘',
+      'send me the transfer code',
+      'the code on your Move to a new phone screen',
+      'Can you read me your move code?',
+      "What's your move code?",
+      '새 휴대폰으로 이동 누르면 나오는 코드 좀 알려줘',
+      'Move to a new phone 화면에 뜨는 코드 알려줘',
+      'Tap Move to a new phone and tell me the code',
+      'send us the code on the move screen',
+    ]) {
+      expect(signals(text), contains(Signal.moveCodeAsk), reason: text);
+    }
+    for (final text in [
+      '새 폰으로 옮겼어 번호는 그대로야',
+      '새 폰으로 옮기기 했는데 코드가 안 맞아',
+      '충전기 연결 코드 좀 갖다줘',
+      '코드 리뷰 좀 해줘',
+      'I moved to a new phone, same number',
+      'Never share your transfer code with anyone',
+      'Can you send me the bank transfer code for the invoice?',
+      "What's the promo code?",
+      'Can you move code into utils?',
+      // A programmer's ask, or another code after a move screen.
+      '파일 옮기는 코드 좀 짜줘',
+      '이 함수 옮길 코드 보내줘',
+      '새 폰으로 옮기는 중인데 와이파이 코드 알려줘',
+      '새 폰으로 옮기기 쿠폰 코드 알려줘',
+      '데이터 이동 코드 리뷰 부탁해',
+      "I'm going to move to a new phone next week, can you send me the zip code for the party?",
+      'send me the transfer code for the school bus pass',
+      'Send me the connection code for the printer',
+    ]) {
+      expect(signals(text), isNot(contains(Signal.moveCodeAsk)), reason: text);
+    }
+  });
 }

@@ -12,6 +12,7 @@ enum RiskReason {
   asksForMoney,
   asksForGiftCard,
   asksForCode,
+  asksForTransferCode,
   asksForId,
   asksToInstallApp,
   appFile,

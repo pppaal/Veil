@@ -21,9 +21,10 @@ Studio. Plan for about an hour. There is no iPhone build yet.
   testers you invited, never in public. If your GitHub repository is public,
   anyone signed in to GitHub can see the address in the build log and
   download the APK itself for 7 days.
-- **The app is a test build.** Android treats it as debuggable: someone with
-  a tester's unlocked phone, a cable and developer tools can copy the app's
-  keys and messages. Keep **USB debugging** (in Developer options) off.
+- **The app is a test build.** Built without the beta key from step 3, it is
+  debuggable: someone with a tester's unlocked phone, a cable and developer
+  tools can copy the app's keys and messages. With the key it is not. Either
+  way, keep **USB debugging** (in Developer options) off.
 - **There is no account recovery.** If a tester loses the phone, resets it,
   uninstalls the app or clears its storage, that account is gone.
 
@@ -31,9 +32,15 @@ Studio. Plan for about an hour. There is no iPhone build yet.
 
 - A PC with Docker (Docker Desktop on Windows or Mac) and Git. On Windows, run
   the commands below in Git Bash, which comes with Git.
-- This repository on GitHub, and a copy of it on the PC. The work lives on the
-  branch `ccr-1c581661-1oin16` (pull request #65). If it has been merged into
-  `main` by now, use `main` wherever this guide says `ccr-1c581661-1oin16`.
+- This repository on GitHub, and a copy of it on the PC. Everything is on
+  the `main` branch.
+- A PC that stays awake for the whole test: while it sleeps, Veil stops
+  working. On Windows, open **Settings > System > Power** (**Power & battery**
+  on a laptop, **Power & sleep** on Windows 10) and set sleep to **Never**. On
+  a Mac laptop, open **System Settings > Battery > Options**, turn on
+  **Prevent automatic sleeping on power adapter when the display is off** and
+  keep it plugged in. On a desktop Mac, open **System Settings > Energy** and
+  turn on **Prevent automatic sleeping when the display is off**.
 - A free Cloudflare account with a domain name on it. Any cheap domain works.
   A domain bought through Cloudflare is ready at once. Moving a domain you
   already own to Cloudflare means changing its nameservers, which can take
@@ -71,7 +78,7 @@ In your copy of this repository:
 
 ```bash
 git fetch origin
-git checkout ccr-1c581661-1oin16
+git checkout main
 git pull
 cp .env.beta.example .env.beta
 ```
@@ -114,16 +121,48 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
 
    No slash at the end. The build stops with an error if either one looks
    wrong.
-2. Build the branch: go to **Actions > private-beta-ci > Run workflow**, pick
-   the branch `ccr-1c581661-1oin16` and press **Run workflow**. A run that
-   started before you added the variables builds for localhost: start a new
-   one with **Run workflow**.
-3. Open the run and wait for the **android-build** job (10 to 20 minutes). The
+2. Make the beta key, once, before anyone installs the app. Every build from
+   **Run workflow** or a push to `main` is then signed with it, so a newer APK
+   installs over the old app and keeps the account. Pull request builds never
+   are. Without the key, GitHub signs each build with a throwaway key, and an
+   update means uninstalling, which deletes the account. On the PC, in Git
+   Bash (Terminal on a Mac), run:
+
+   ```bash
+   cd ~
+   export VEIL_BETA_PASSWORD=$(openssl rand -hex 24)
+   printf '%s' "$VEIL_BETA_PASSWORD" > veil-beta-key-password.txt
+   MSYS_NO_PATHCONV=1 docker run --rm -e VEIL_BETA_PASSWORD eclipse-temurin:17-jre sh -c \
+     'keytool -genkeypair -keystore /tmp/k.p12 -storetype PKCS12 -storepass:env VEIL_BETA_PASSWORD -alias veil-beta -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Veil private beta" >&2 && base64 -w0 /tmp/k.p12' > veil-beta-key.txt
+   ```
+
+   This leaves two files in your home folder: `veil-beta-key.txt` is the key
+   and `veil-beta-key-password.txt` its password. Back on GitHub, in
+   **Settings > Secrets and variables > Actions**, open the **Secrets** tab
+   and add three repository secrets:
+
+   | Name | Value |
+   | --- | --- |
+   | `VEIL_BETA_KEYSTORE_BASE64` | all the text in `veil-beta-key.txt` |
+   | `VEIL_BETA_KEYSTORE_PASSWORD` | the text in `veil-beta-key-password.txt` |
+   | `VEIL_BETA_KEY_ALIAS` | `veil-beta` |
+
+   To see a file's text, run `notepad veil-beta-key.txt` on Windows or
+   `open -e veil-beta-key.txt` on a Mac. Keep both files somewhere private
+   and safe, outside the repository folder, and never send them to anyone:
+   if the secrets are ever lost, only these files let a later build install
+   over the app.
+3. Build: go to **Actions > private-beta-ci > Run workflow**, pick the branch
+   `main` and press **Run workflow**. A run that started before you added the
+   variables builds for localhost: start a new one with **Run workflow**.
+4. Open the run and wait for the **android-build** job (10 to 20 minutes). The
    other jobs do not matter for the app.
-4. At the bottom of the run page, under **Artifacts**, the name must be
-   `veil-android-profile-veil.example.com`. If it says
-   `veil-android-debug-points-at-localhost`, the build did not see the
-   variables: check them and start a new run with **Run workflow**.
+5. At the bottom of the run page, under **Artifacts**, the name must be
+   `veil-android-profile-veil.example.com`. If it ends in `-throwaway-key`,
+   the build did not find the beta key: check the three secrets and start a
+   new run. A pull request run always ends in `-throwaway-key`, whatever the
+   secrets: build with **Run workflow** instead. If it says `veil-android-debug-points-at-localhost`, the build did
+   not see the variables: check them and start a new run.
 
 ## 4. Install the app (phone)
 
@@ -137,11 +176,11 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://veil-files.example.com/minio/
    source**, go back and tap **Install**. If Google Play Protect warns about an
    unknown app, tap **More details > Install anyway**.
 
-Everyone should install the same APK and keep it. GitHub's build machine signs
-each build with a throwaway debug key that can change between runs, so a newer
-APK may fail with "App not installed". Then the old app has to be uninstalled
-first, which deletes that phone's account for good. The old account stays on
-the server and keeps its handle, so signing up again needs a new handle.
+Later builds install over this one: see [Updating the app](#updating-the-app).
+An APK from a `-throwaway-key` artifact can't be updated that way. A newer APK
+fails with "App not installed", and the old app has to be uninstalled first,
+which deletes that phone's account for good. The old account stays on the
+server and keeps its handle, so signing up again needs a new handle.
 
 ## 5. Sign up and add a friend
 
@@ -195,7 +234,25 @@ contact on your phone:
   is closed; it shows up when you open the app.
 - **No calls and no voice messages** in the Android app.
 - **Your PC is the server.** When it sleeps, shuts down or goes offline, Veil
-  stops working. Messages sent meanwhile go out once it is back.
+  stops working. Messages written meanwhile wait on the phone and are sent
+  when the server answers again. If the app is closed before then, they wait
+  until it is opened.
+
+## Updating the app
+
+When a fix lands on `main`:
+
+1. Build again: **Actions > private-beta-ci > Run workflow** on `main`.
+2. Download the new artifact and send the APK to your testers as in step 4.
+3. On the phone, tap the APK, then **Update** (or **Install**). The account,
+   chats and contacts stay.
+
+This works between APKs signed with the beta key. The first APK with the key
+can't install over one from a `-throwaway-key` artifact: each tester who has
+that one uninstalls it once, which deletes the account, installs the new APK
+and signs up again with a new handle. Switch before the test starts if you
+can. Don't change the three secrets during the test: an APK signed with
+another key can't update the app.
 
 ## Stop, restart, reset
 
@@ -207,22 +264,26 @@ docker compose --env-file .env.beta -f docker-compose.demo.yml --profile tunnel 
 ```
 
 After a reboot the containers start again once Docker is running. Adding
-`-v` to the stop command deletes every account and message on the server;
-after that, every tester has to clear the app's storage (Android **Settings >
-Apps > Veil > Storage**) and sign up again.
+`-v` to the stop command deletes every account and message on the server.
+After that, each tester's app signs itself out the next time it reaches the
+server, and the tester signs up again. The old handles are free again, since
+the server no longer knows them.
 
-When the test is over, delete the two GitHub variables from step 3. While
-they are set, every build of this repository, pull requests and `main`
-included, makes an APK for your server.
+When the test is over, delete the two GitHub variables and the three secrets
+from step 3. While the variables are set, every build of this repository, pull
+requests and `main` included, makes an APK for your server.
 
 ## No domain (quick tunnel)
 
 Cloudflare can give you a random `trycloudflare.com` address without a domain
-or a token. It works for a one-day test, with a big catch: the address changes
+or a token. It works for a one-day test, with a catch: the address changes
 every time the tunnel restarts (a closed terminal, a reboot). A new address
-means new GitHub variables, a new APK, and every tester uninstalling and
-signing up again with a new handle (the old accounts stay on your server, so
-their handles stay taken).
+means new GitHub variables and a new APK. With the beta key from step 3,
+testers install that APK over the old app as in
+[Updating the app](#updating-the-app), and their accounts stay. An APK from a
+`-throwaway-key` artifact can't be updated: each tester uninstalls it, which
+deletes the account, and signs up again with a new handle (the old accounts
+stay on your server, so their handles stay taken).
 
 Skip step 1. Do this in place of step 2:
 
@@ -283,6 +344,14 @@ Leave out `--profile tunnel` from the commands in
 - **The server doesn't start:** `grep -n '=replace' .env.beta` must print
   nothing. Then read
   `docker compose --env-file .env.beta -f docker-compose.demo.yml logs api --tail=50`.
+- **The api keeps restarting and its log says `./docker-entrypoint.sh: not
+  found` or `no such file or directory`:** your copy of the repository has
+  Windows line endings from before this was fixed. Run `git pull`, then the
+  start command from step 2 again (it has `--build`).
+- **"App not installed" when updating:** the new APK was signed with another
+  key than the app on the phone. Check that the artifact name has no
+  `-throwaway-key` and that the three secrets are unchanged, then build again.
+  Uninstalling deletes the account.
 
 More about the tunnel itself: [cloudflare-tunnel-deploy.md](cloudflare-tunnel-deploy.md)
 (in Korean).

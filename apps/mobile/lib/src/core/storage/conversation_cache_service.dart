@@ -295,6 +295,7 @@ class PendingMessageRecord {
     this.attachmentUploadDraft,
     this.disappearAfterSeconds,
     this.queueOrder = 0,
+    this.answeredFailures = 0,
   });
 
   final String clientMessageId;
@@ -313,7 +314,17 @@ class PendingMessageRecord {
   /// record (see [copyWith]). 0 on a record that was never queued, and on
   /// the first row the upgrade to schema 13 numbered (its numbers start at 0).
   final int queueOrder;
+
+  /// Every attempt to send it since it was queued or last sent again by
+  /// hand, the one under way included: the wait before the next automatic
+  /// retry grows with it (see retry_policy.dart).
   final int retryCount;
+
+  /// The failed attempts the 5-attempt budget counts (see retry_policy.dart):
+  /// those the relay or the storage answered, and failures on the phone
+  /// itself. A send that got no response, or only a gateway's answer for a
+  /// relay that is down, adds none.
+  final int answeredFailures;
   final DateTime? lastAttemptAt;
   final DateTime? nextRetryAt;
   final MessageDeliveryState state;
@@ -328,6 +339,7 @@ class PendingMessageRecord {
 
   PendingMessageRecord copyWith({
     int? retryCount,
+    int? answeredFailures,
     Object? lastAttemptAt = _unset,
     Object? nextRetryAt = _unset,
     MessageDeliveryState? state,
@@ -344,6 +356,7 @@ class PendingMessageRecord {
       envelope: envelope ?? this.envelope,
       createdAt: createdAt,
       retryCount: retryCount ?? this.retryCount,
+      answeredFailures: answeredFailures ?? this.answeredFailures,
       lastAttemptAt: identical(lastAttemptAt, _unset)
           ? this.lastAttemptAt
           : lastAttemptAt as DateTime?,
@@ -700,16 +713,21 @@ abstract interface class IncrementalConversationCache {
 
 class DriftConversationCacheService
     implements ConversationCacheService, MessageContentStore, IncrementalConversationCache, UnqueuedOutboundContents {
+  /// [databaseKey] reads the key the database file must be encrypted
+  /// under, for an encrypted file (see clearAll).
   DriftConversationCacheService(
     this._db, {
     required CryptoEnvelopeCodec envelopeCodec,
     LocalDataCipher? cipher,
+    Future<String> Function()? databaseKey,
   })  : _cipher = cipher,
-        _envelopeCodec = envelopeCodec;
+        _envelopeCodec = envelopeCodec,
+        _databaseKey = databaseKey;
 
   final AppDatabase _db;
   final LocalDataCipher? _cipher;
   final CryptoEnvelopeCodec _envelopeCodec;
+  final Future<String> Function()? _databaseKey;
   // Writers that run alongside a wipe reach this cache through CacheHandle,
   // which orders the wipe after the writes already under way.
   int _wipes = 0;
@@ -1170,6 +1188,7 @@ class DriftConversationCacheService
           ),
           createdAt: row.createdAt,
           retryCount: row.retryCount,
+          answeredFailures: row.answeredFailures,
           lastAttemptAt: row.lastAttemptAt,
           nextRetryAt: row.nextRetryAt,
           state: _deliveryStateFromString(row.state),
@@ -1205,6 +1224,7 @@ class DriftConversationCacheService
             createdAt: pending.createdAt,
             expiresAt: Value(pending.envelope.expiresAt),
             retryCount: Value(pending.retryCount),
+            answeredFailures: Value(pending.answeredFailures),
             lastAttemptAt: Value(pending.lastAttemptAt),
             nextRetryAt: Value(pending.nextRetryAt),
             state: Value(pending.state.name),
@@ -1448,6 +1468,27 @@ class DriftConversationCacheService
     });
     await _db.customStatement('VACUUM');
     await _truncateWriteAheadLog();
+    await _rekeyToCurrentKey();
+  }
+
+  // A wipe deleted the key this file was encrypted under, and the keystore
+  // holds a new one by now: the emptied file is re-encrypted under it at
+  // once, so the next start opens it and keeps what the next session writes
+  // (S1). SQLite3MultipleCiphers rekeys only outside WAL mode. Should this
+  // fail, the wipe still completes: the next start finds a file its key
+  // cannot read and replaces it (createAppDatabase).
+  Future<void> _rekeyToCurrentKey() async {
+    final databaseKey = _databaseKey;
+    if (databaseKey == null) return;
+    try {
+      final key = await databaseKey();
+      await _db.customStatement('PRAGMA journal_mode = DELETE');
+      try {
+        await _db.customStatement("PRAGMA rekey = '${key.replaceAll("'", "''")}'");
+      } finally {
+        await _db.customStatement('PRAGMA journal_mode = WAL');
+      }
+    } catch (_) {}
   }
 
   @override

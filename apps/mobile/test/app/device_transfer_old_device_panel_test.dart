@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veil_mobile/src/core/theme/veil_theme.dart';
@@ -102,22 +104,26 @@ void main() {
     expect(find.text(_en.deviceTransferApproveClaim), findsNothing);
   });
 
-  testWidgets('a live session: the code, "Copy code" under it, how long it holds, then the new phone\'s code and Approve',
-      (tester) async {
+  testWidgets(
+      'a live session: the code, the line never to share it, "Copy code", how long it holds, then the new phone\'s '
+      'code and Approve', (tester) async {
     await _pump(tester, status: const TransferTokenReady(), expiresAt: _now.add(const Duration(minutes: 4)));
 
     final heading = find.text(_en.deviceTransferOldHandTitle);
     final code = find.text(_shown);
+    // M2: the classic takeover asks for this code; the screen says not to.
+    final neverShare = find.text(_en.deviceTransferOldNeverShare);
     final copy = find.widgetWithText(OutlinedButton, _en.deviceTransferCopyPayload);
     final expiry = find.text(_en.deviceTransferExpires(_en.deviceTransferExpiryInMinutes(4)));
     final field = find.byType(TextField);
     final approve = find.widgetWithText(FilledButton, _en.deviceTransferApproveClaim);
-    for (final finder in [heading, code, copy, expiry, field, approve]) {
+    for (final finder in [heading, code, neverShare, copy, expiry, field, approve]) {
       expect(finder, findsOneWidget);
     }
+    expect(tester.widget<Text>(neverShare).style?.color, VeilPalette.dark.danger, reason: 'one danger line');
     expect(tester.getSize(copy).height, greaterThanOrEqualTo(44));
     // Top to bottom, in that order.
-    final order = [heading, code, copy, expiry, field, approve];
+    final order = [heading, code, neverShare, copy, expiry, field, approve];
     for (var i = 1; i < order.length; i++) {
       expect(tester.getRect(order[i - 1]).bottom, lessThanOrEqualTo(tester.getRect(order[i]).top));
     }
@@ -298,9 +304,24 @@ void main() {
       return result;
     }
 
+    // M2: someone posing as support or family gets the code and asks the
+    // user to approve a phone the user has never seen.
+    testWidgets('asks first whether the new phone is in your hand; No approves nothing', (tester) async {
+      final result = await open(tester);
+      expect(find.text(_en.deviceTransferInHandTitle), findsOneWidget, reason: 'Approve went straight to the move');
+      expect(find.text(_en.deviceTransferInHandBody), findsOneWidget);
+      expect(find.text(_en.deviceTransferApproveTitle), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('transfer-in-hand-no')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing, reason: 'No leads nowhere');
+      expect(await result, isFalse);
+    });
+
     testWidgets('names the key fingerprint the new phone shows and what moving does, before anything is signed',
         (tester) async {
       final result = await open(tester);
+      await tester.tap(find.byKey(const ValueKey('transfer-in-hand-yes')));
+      await tester.pumpAndSettle();
       expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
       expect(find.text(_en.deviceTransferApproveBody('AB12 CD34')), findsOneWidget);
       await tester.tap(find.text(_en.commonCancel));
@@ -308,8 +329,37 @@ void main() {
       expect(await result, isFalse);
     });
 
+    // A dialog takes taps from its first frame, and the next one can open
+    // with its yes where the last one's was: neither yes takes a tap until
+    // its dialog has opened and a moment more.
+    testWidgets('a double tap on Yes, or on the button that asked, moves nothing', (tester) async {
+      final result = await open(tester);
+      var settled = false;
+      unawaited(result.then((_) => settled = true));
+      final yes = tester.getCenter(find.byKey(const ValueKey('transfer-in-hand-yes')));
+      await tester.tapAt(yes);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
+      final move = find.byKey(const ValueKey('transfer-approve-confirm'));
+      expect(tester.widget<TextButton>(move).onPressed, isNull, reason: 'Move account took taps while it opened');
+      await tester.tapAt(yes);
+      await tester.tapAt(tester.getCenter(move));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tapAt(tester.getCenter(move));
+      await tester.pump();
+      expect(find.text(_en.deviceTransferApproveTitle), findsOneWidget);
+      expect(settled, isFalse, reason: 'taps while the dialog opened decided the move');
+
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_en.commonCancel));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    });
+
     testWidgets('"Move account" is the only way to approve', (tester) async {
       final result = await open(tester);
+      await tester.tap(find.byKey(const ValueKey('transfer-in-hand-yes')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(_en.deviceTransferApproveAction));
       await tester.pumpAndSettle();
       expect(await result, isTrue);

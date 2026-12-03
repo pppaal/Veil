@@ -69,14 +69,14 @@ Every conversation-scoped endpoint and realtime handler authorizes through one d
 - `read`
   - The recipient marked the message as read.
 - `failed`
-  - The relay refused the send with a permanent error, or (mobile) answered with a retryable error on 5 attempts in a row. A send that got no response at all does not become `failed` on its own.
+  - The relay refused the send with a permanent error, or (mobile) 5 of its attempts failed with a retryable error that counts: an answer from the relay, or a failure on the phone itself. Attempts that got no response, or only a gateway's answer for a relay that is down (502, 503, 504, 520-524, 530), are not counted, except a gateway's answer to a blob upload. A send that got only those does not become `failed` on its own.
 - Sender-side message bubbles should keep the body readable and surface delivery state as a short explicit badge, not a verbose sentence.
 
 ## Retry and reconnect behavior
 
 - Outbound items are keyed by `clientMessageId` for idempotent re-send.
-- A send that got no response (the device is offline or the request timed out) stays queued and keeps retrying with exponential backoff capped at 30 seconds, for as long as that lasts. The sealed envelope stays valid and the relay deduplicates by `clientMessageId`, so no attempt limit applies.
-- The 5-attempt limit (mobile) applies only to failures the relay answered: a 5xx, 408, 409 or 429, or an attachment upload dropped mid-stream. After the fifth the message is `failed` and waits for a manual retry. A permanent relay error (for example `group_epoch_stale` or `conversation_membership_required`) fails it at once.
+- A send that got no response (the device is offline, the request timed out, or a blob upload stalled or lost its connection), or got a gateway's answer for a relay that is down (502, 503, 504, 520-524, 530: Caddy during a restart, Cloudflare while the tunnel or the home server is down), stays queued and keeps retrying with exponential backoff capped at 30 seconds, for as long as that lasts. The sealed envelope stays valid and the relay deduplicates by `clientMessageId`, so these attempts are not counted against the attempt limit below. The wait still doubles with each of them, up to the 30-second cap.
+- The 5-attempt limit (mobile) counts only failed attempts the relay answered: a 5xx other than those gateway statuses, 408, 409 or 429, or a failure on the phone itself. On a blob upload the storage's gateway statuses are counted too, since each retry sends the whole blob again. The count is kept with the queued message (`answeredFailures`), so it survives a restart and adds up across outages: the fifth answered failure makes the message `failed`, however many unanswered attempts came between, and it then waits for a manual retry, which starts the count again from zero. Any other 4xx, or a permanent relay error (for example `group_epoch_stale` or `conversation_membership_required`), fails it at once.
 - The web client retries with the same capped backoff until the relay accepts the envelope or refuses it with a 4xx other than 429.
 - Reconnect forces an immediate outbox drain and a batched first-page backfill for active, cached, or recently hinted conversations.
 - App resume forces a realtime refresh so stale sockets do not linger after background wake-up.

@@ -16,11 +16,16 @@
 #
 # This stack uses dev-mode defaults (placeholder JWT secret, dev MinIO admin,
 # Postgres on localhost). Do NOT expose it to the public internet with those
-# defaults. The Android beta in docs/android-beta-today.md runs it behind a
-# Cloudflare Tunnel with .env.beta (template: .env.beta.example), which
-# replaces every default that would be reachable from outside. For a private
-# beta on a server, use infra/docker/docker-compose.alpha.yml plus a real env
-# file (apps/api/.env.alpha.example).
+# defaults. The Android beta runs it with .env.beta (template:
+# .env.beta.example), which replaces every default that would be reachable
+# from outside, in one of two ways:
+#   - profile tunnel: a Cloudflare Tunnel from the owner's PC
+#     (docs/android-beta-today.md);
+#   - profile caddy: Caddy with its own Let's Encrypt certificate on a rented
+#     server (docs/vps-beta.md). Caddy keeps the same TLS key when it renews
+#     the certificate, so a Google Play build can pin it.
+# Either way the API runs in development mode: a production API refuses to
+# start until the external crypto audit is attested.
 
 services:
   postgres:
@@ -117,8 +122,15 @@ services:
       # local stack. The tunnel profile below reaches the API through
       # cloudflared, so every request arrives from the same container address:
       # run it with VEIL_CLIENT_IP_SOURCE=cf-connecting-ip
-      # (see "Client IP source" in docs/production-deployment.md).
+      # (see "Client IP source" in docs/production-deployment.md). The caddy
+      # profile puts Caddy in front instead, which drops CF-Connecting-IP and
+      # overwrites X-Forwarded-For with the address it talked to, as in
+      # docker-compose.prod.yml: run it with x-forwarded-for. .env.beta holds
+      # the choice, and the caddy service refuses to start with any other
+      # value (infra/caddy/beta/start.sh).
       VEIL_CLIENT_IP_SOURCE: ${VEIL_CLIENT_IP_SOURCE:-socket}
+      # Read only with x-forwarded-for: Caddy is the one proxy in front.
+      VEIL_TRUSTED_PROXY_HOPS: "1"
       VEIL_ENABLE_SWAGGER: ${VEIL_ENABLE_SWAGGER:-true}
       VEIL_S3_ENDPOINT: http://minio:9000
       # Public endpoint is what the browser/phone hits for presigned PUTs.
@@ -179,7 +191,71 @@ services:
     depends_on:
       - api
 
+  # Optional Caddy front for a rented server (VPS), in place of the tunnel.
+  # Follow docs/vps-beta.md; in short, with .env.beta filled in for it:
+  #   docker volume create veil_beta_caddy_data
+  #   docker compose --env-file .env.beta -f docker-compose.demo.yml --profile caddy up -d --build
+  # Caddy gets a Let's Encrypt certificate for each of the two addresses in
+  # .env.beta and keeps each site's private key when it renews
+  # (infra/caddy/beta/Caddyfile), so the pin a Google Play build carries
+  # stays valid. The API still runs in development mode.
+  caddy:
+    # reuse_private_keys arrived in Caddy 2.8.0 (caddyserver/caddy#6025).
+    # Caddy's docs call it not recommended and say it may be removed in a
+    # future version
+    # (https://caddyserver.com/docs/caddyfile/directives/tls#reuse_private_keys),
+    # and a release without it would make a new key at the next renewal.
+    # Pinned to an exact release so an image update can neither drop it nor
+    # bring an untested Caddy; bump deliberately, after reading the new
+    # release's notes for it, then check that the pin from docs/vps-beta.md is
+    # unchanged.
+    image: caddy:2.11.9-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    # Rotated as in docker-compose.prod.yml: on a server that runs day and
+    # night the log would otherwise grow without limit. Caddy's error log
+    # names the client address and path of a request it could not pass on
+    # (a 502 while the API restarts), so it should not pile up either.
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports:
+      # TCP only, as in docker-compose.prod.yml. Caddy also offers HTTP/3 on
+      # UDP 443; with that port closed, clients use HTTP/1.1 or HTTP/2.
+      - "80:80"
+      - "443:443"
+    # start.sh checks the settings below, then starts Caddy with the image's
+    # own command. They are the values, and the defaults, the api and data
+    # services use, so the check sees what those services were given. Caddy
+    # reads VEIL_ALLOWED_ORIGINS and VEIL_S3_PUBLIC_ENDPOINT as its two sites
+    # (scripts/policy-check.mjs checks every name the Caddyfile reads is here).
+    entrypoint: ["/bin/sh", "/etc/caddy/start.sh"]
+    environment:
+      VEIL_ALLOWED_ORIGINS: ${VEIL_ALLOWED_ORIGINS:-*}
+      VEIL_S3_PUBLIC_ENDPOINT: ${VEIL_S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      VEIL_CLIENT_IP_SOURCE: ${VEIL_CLIENT_IP_SOURCE:-socket}
+      VEIL_API_BIND_ADDRESS: ${VEIL_API_BIND_ADDRESS:-0.0.0.0}
+      VEIL_DATA_BIND_ADDRESS: ${VEIL_DATA_BIND_ADDRESS:-0.0.0.0}
+    volumes:
+      - ./infra/caddy/beta/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infra/caddy/beta/start.sh:/etc/caddy/start.sh:ro
+      - veil_beta_caddy_data:/data
+      - veil_demo_caddy_config:/config
+    depends_on:
+      # The API's HEALTHCHECK (apps/api/Dockerfile) passes once migrations ran.
+      api:
+        condition: service_healthy
+
 volumes:
   veil_demo_postgres:
   veil_demo_redis:
   veil_demo_minio:
+  # Caddy's data directory: the TLS private keys the app's pin comes from,
+  # the certificates and Caddy's access log. External, under this fixed name:
+  # the owner makes it once (docker volume create veil_beta_caddy_data), and
+  # `down -v`, which deletes the accounts, leaves it alone. Deleting it
+  # changes the pin; docs/vps-beta.md says how to keep a copy of the keys.
+  veil_beta_caddy_data:
+    name: veil_beta_caddy_data
+    external: true
+  veil_demo_caddy_config:

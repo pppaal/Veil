@@ -22,7 +22,10 @@ const LOGGING_INTERCEPTOR = 'apps/api/src/common/interceptors/logging.intercepto
 const EXCEPTION_FILTER = 'apps/api/src/common/filters/api-exception.filter.ts';
 const APP_LOGGER = 'apps/api/src/common/logger/app-logger.service.ts';
 const API_MAIN = 'apps/api/src/main.ts';
+const CADDY_DIR = 'infra/caddy';
 const CADDYFILE = 'infra/caddy/Caddyfile';
+// The private beta on a rented server: docker-compose.demo.yml, profile caddy.
+const BETA_CADDYFILE = 'infra/caddy/beta/Caddyfile';
 const GITATTRIBUTES = '.gitattributes';
 const API_DOCKERFILE = 'apps/api/Dockerfile';
 
@@ -44,6 +47,8 @@ const RULES = {
   corsThroughSharedOptions: 'cors-through-shared-options',
   noDatabaseDumps: 'no-database-dumps',
   caddyEnvForwarded: 'caddy-env-forwarded',
+  caddyBetaFollowsProduction: 'caddy-beta-follows-production',
+  caddyBetaReusesKey: 'caddy-beta-reuses-key',
   lfLineEndings: 'lf-line-endings',
   entrypointStripsCr: 'entrypoint-strips-cr',
 };
@@ -171,6 +176,156 @@ const serviceEnvironment = (service) => {
     }
   }
   return names;
+};
+
+// A Caddyfile's lines without comments, blank lines or indentation.
+const caddyLines = (caddyfile) =>
+  caddyfile
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/(^|\s)#.*$/, '$1')
+        .trim()
+        .replace(/\s+/g, ' '),
+    )
+    .filter(Boolean);
+
+// The top-level blocks of a Caddyfile other than the global options, each
+// with its address line and the lines inside it. caddy fmt layout: a block
+// opens at the end of a line and closes on a line of its own.
+const caddySiteBlocks = (caddyfile) => {
+  const sites = [];
+  let depth = 0;
+  for (const line of caddyLines(caddyfile)) {
+    if (depth === 0) {
+      if (line.endsWith('{')) {
+        sites.push({ address: line.slice(0, -1).trim(), body: [] });
+        depth = 1;
+      }
+      continue;
+    }
+    if (line === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        continue;
+      }
+    } else if (line === '{' || line.endsWith(' {')) {
+      depth += 1;
+    }
+    sites.at(-1).body.push(line);
+  }
+  return sites.filter((site) => site.address !== '');
+};
+
+const TLS_REUSES_KEY = /(^|\n)tls \{\nreuse_private_keys\n\}/;
+
+// The lines directly inside a Caddyfile's global options block (the
+// leading block with no address), nested blocks left out.
+const caddyGlobalOptions = (caddyfile) => {
+  const lines = caddyLines(caddyfile);
+  if (lines[0] !== '{') {
+    return [];
+  }
+  const options = [];
+  let depth = 1;
+  for (const line of lines.slice(1)) {
+    if (line === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        break;
+      }
+    } else if (line === '{' || line.endsWith(' {')) {
+      if (depth === 1) {
+        options.push(line);
+      }
+      depth += 1;
+    } else if (depth === 1) {
+      options.push(line);
+    }
+  }
+  return options;
+};
+
+// Each storage clean deletes every certificate that has been expired for 14
+// days together with its private key, and the next certificate then gets a
+// new key despite reuse_private_keys (Caddy cleans at every start and every
+// 24 hours by default). certmagic skips a clean while the last one is less
+// than storage_clean_interval old, so the beta cleans at most once a year.
+const STORAGE_CLEAN = /^storage_clean_interval (\S+)$/;
+const MIN_STORAGE_CLEAN_HOURS = 365 * 24;
+// Hours in a Caddy duration written as whole days or hours (365d, 8760h);
+// null for anything else, which this check does not try to read.
+const caddyDurationHours = (value) => {
+  const match = /^(\d+)(d|h)$/.exec(value);
+  if (!match) {
+    return null;
+  }
+  return Number(match[1]) * (match[2] === 'd' ? 24 : 1);
+};
+
+// How the private beta's Caddyfile may differ from production's: the API's
+// own settings name the two sites, each site keeps its TLS key on renewal,
+// there is no ACME email (Caddy then asks Let's Encrypt only), and the
+// global options set storage_clean_interval.
+const BETA_DIFFERENCES =
+  'its sites named {$VEIL_ALLOWED_ORIGINS} and {$VEIL_S3_PUBLIC_ENDPOINT}, tls { reuse_private_keys } in each site, no email and storage_clean_interval in the global options';
+const BETA_SITE_NAMES = new Map([
+  ['{$VEIL_ALLOWED_ORIGINS} {', '{$CADDY_PUBLIC_HOSTNAME} {'],
+  ['{$VEIL_S3_PUBLIC_ENDPOINT} {', '{$CADDY_S3_HOSTNAME} {'],
+]);
+const productionShape = (caddyfile) =>
+  caddyLines(caddyfile).filter((line) => !/^email\s/.test(line));
+const betaShape = (caddyfile) => {
+  const lines = caddyLines(caddyfile);
+  const shape = [];
+  // Nesting depth, and whether the open top-level block is the global options.
+  let depth = 0;
+  let global = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === 'tls {' && lines[index + 1] === 'reuse_private_keys' && lines[index + 2] === '}') {
+      index += 2;
+      continue;
+    }
+    if (global && depth === 1 && STORAGE_CLEAN.test(line)) {
+      continue;
+    }
+    if (line === '}') {
+      depth -= 1;
+    } else if (line === '{' || line.endsWith(' {')) {
+      if (depth === 0) {
+        global = line === '{' && index === 0;
+      }
+      depth += 1;
+    }
+    shape.push(BETA_SITE_NAMES.get(line) ?? line);
+  }
+  return shape;
+};
+
+// The Caddyfiles under infra/caddy a compose service mounts, by repository
+// path.
+const mountedCaddyfiles = (service) => [
+  ...new Set(
+    service.lines.flatMap((line) =>
+      [...line.matchAll(/(?:^|[\s"'/])(infra\/caddy\/(?:[\w.-]+\/)*Caddyfile)(?=[:\s"']|$)/g)].map(
+        (match) => match[1],
+      ),
+    ),
+  ),
+];
+
+// An `image:` line naming an exact Caddy release of at least major.minor.
+const caddyReleaseAtLeast = (line, major, minor) => {
+  const match =
+    /^\s*image\s*:\s*["']?(?:[\w.-]+(?::\d+)?\/)*caddy:(\d+)\.(\d+)\.(\d+)(?:-alpine)?(?:@sha256:[0-9a-f]{64})?["']?\s*$/.exec(
+      line,
+    );
+  if (!match) {
+    return false;
+  }
+  const [releaseMajor, releaseMinor] = [Number(match[1]), Number(match[2])];
+  return releaseMajor > major || (releaseMajor === major && releaseMinor >= minor);
 };
 
 // A service runs Caddy when its image is Caddy's or it mounts the Caddyfile.
@@ -441,20 +596,33 @@ export function runPolicyChecks(rootDir) {
     }
   }
 
-  // Caddy must overwrite client-supplied forwarding headers on every proxied
+  // Every Caddyfile under infra/caddy (production's and the private beta's)
+  // must overwrite client-supplied forwarding headers on every proxied
   // request and keep client addresses out of its access log.
-  const caddyfile = readTarget(CADDYFILE);
-  if (caddyfile !== null) {
+  const caddyfiles = new Map();
+  for (const target of [CADDYFILE, BETA_CADDYFILE]) {
+    const source = readTarget(target);
+    if (source !== null) {
+      caddyfiles.set(target, source);
+    }
+  }
+  for (const file of collectFiles(CADDY_DIR)) {
+    const path = display(file);
+    if (/(^|\/)Caddyfile$/.test(path) && !caddyfiles.has(path)) {
+      caddyfiles.set(path, readFileSync(file, 'utf8'));
+    }
+  }
+  for (const [path, caddyfile] of caddyfiles) {
     const proxies = reverseProxyBlocks(caddyfile);
     const unstripped = proxies.filter((block) => !/header_up\s+-CF-Connecting-IP\b/.test(block));
     if (proxies.length === 0 || unstripped.length > 0) {
       failures.push(
-        `[${RULES.caddyStripsClientIp}] Every reverse_proxy must strip CF-Connecting-IP (header_up -CF-Connecting-IP): ${CADDYFILE}`,
+        `[${RULES.caddyStripsClientIp}] Every reverse_proxy must strip CF-Connecting-IP (header_up -CF-Connecting-IP): ${path}`,
       );
     }
     if (!/request>remote_ip\s+delete/.test(caddyfile)) {
       failures.push(
-        `[${RULES.caddyStripsClientIp}] Caddy access log must delete request>remote_ip: ${CADDYFILE}`,
+        `[${RULES.caddyStripsClientIp}] Caddy access log must delete request>remote_ip: ${path}`,
       );
     }
 
@@ -463,42 +631,105 @@ export function runPolicyChecks(rootDir) {
     // CSP; Caddy must neither strip the prefix nor overwrite those headers.
     if (/^[ \t]*handle_path[ \t]+\/demo/m.test(caddyfile)) {
       failures.push(
-        `[${RULES.caddyKeepsViewerHeaders}] /demo must be proxied with handle, not handle_path (the API serves it under /demo): ${CADDYFILE}`,
+        `[${RULES.caddyKeepsViewerHeaders}] /demo must be proxied with handle, not handle_path (the API serves it under /demo): ${path}`,
       );
     }
     const override = VIEWER_HEADER_OVERRIDE.exec(caddyfile);
     if (override) {
       failures.push(
-        `[${RULES.caddyKeepsViewerHeaders}] Caddy must not replace the API's ${override[1]} (use ?${override[1]} for a default): ${CADDYFILE}`,
+        `[${RULES.caddyKeepsViewerHeaders}] Caddy must not replace the API's ${override[1]} (use ?${override[1]} for a default): ${path}`,
+      );
+    }
+  }
+
+  // The private beta's Caddyfile is production's with BETA_DIFFERENCES only,
+  // so a change to production's headers, proxy rules or log filter cannot
+  // leave the beta behind.
+  const production = caddyfiles.get(CADDYFILE);
+  const beta = caddyfiles.get(BETA_CADDYFILE);
+  if (production !== undefined && beta !== undefined) {
+    const expected = productionShape(production);
+    const actual = betaShape(beta);
+    const at = expected.findIndex((line, index) => actual[index] !== line);
+    const index = at === -1 && actual.length !== expected.length ? expected.length : at;
+    if (index !== -1) {
+      failures.push(
+        `[${RULES.caddyBetaFollowsProduction}] ${BETA_CADDYFILE} must be ${CADDYFILE} with only ${BETA_DIFFERENCES}; first difference: expected ${JSON.stringify(expected[index] ?? '(end of file)')}, found ${JSON.stringify(actual[index] ?? '(end of file)')}`,
       );
     }
 
-    // Caddy reads {$NAME} from its own container's environment, and an unset
-    // one becomes empty: `email {$ACME_EMAIL}` with no ACME_EMAIL is a parse
-    // error, so Caddy never starts. --env-file only feeds compose's ${...},
-    // so every compose service that runs Caddy must list each name under
-    // environment (env_file is not read here).
-    const variables = caddyfileVariables(caddyfile);
-    const composeTargets = [
-      ...composeFiles.map((name) => join(rootDir, name)),
-      ...collectFiles(INFRA_DIR).filter((file) => /\.ya?ml$/.test(file)),
-    ];
-    let caddyServices = 0;
-    for (const file of composeTargets) {
-      for (const service of composeServices(readFileSync(file, 'utf8')).filter(runsCaddy)) {
-        caddyServices += 1;
+    // A Google Play build pins the leaf key of the beta's API site. Caddy
+    // makes a new key for every certificate unless the site says
+    // reuse_private_keys, which only Caddy 2.8.0 and later understand.
+    const sites = caddySiteBlocks(beta);
+    const unpinnable = sites.filter((site) => !TLS_REUSES_KEY.test(site.body.join('\n')));
+    if (sites.length === 0 || unpinnable.length > 0) {
+      failures.push(
+        `[${RULES.caddyBetaReusesKey}] Every site must keep its key on renewal (tls { reuse_private_keys }): ${BETA_CADDYFILE}${unpinnable.length > 0 ? ` (${unpinnable.map((site) => site.address).join(', ')})` : ''}`,
+      );
+    }
+    // A key is only reused while it is stored: a storage clean deletes it
+    // with any certificate expired for 14 days.
+    const cleans = caddyGlobalOptions(beta)
+      .map((line) => STORAGE_CLEAN.exec(line))
+      .filter(Boolean);
+    const hours = cleans.length === 1 ? caddyDurationHours(cleans[0][1]) : null;
+    if (hours === null || hours < MIN_STORAGE_CLEAN_HOURS) {
+      failures.push(
+        `[${RULES.caddyBetaReusesKey}] The global options must set storage_clean_interval once, to 365d or longer: a storage clean deletes a certificate expired for 14 days together with its key, and the next certificate gets a new one: ${BETA_CADDYFILE}`,
+      );
+    }
+  }
+
+  // Caddy reads {$NAME} from its own container's environment, and an unset
+  // one becomes empty: `email {$ACME_EMAIL}` with no ACME_EMAIL is a parse
+  // error, so Caddy never starts. --env-file only feeds compose's ${...},
+  // so every compose service that runs Caddy must list each name the
+  // Caddyfile it mounts reads under environment (env_file is not read here).
+  const composeTargets = [
+    ...composeFiles.map((name) => join(rootDir, name)),
+    ...collectFiles(INFRA_DIR).filter((file) => /\.ya?ml$/.test(file)),
+  ];
+  const mounted = new Set();
+  for (const file of composeTargets) {
+    for (const service of composeServices(readFileSync(file, 'utf8')).filter(runsCaddy)) {
+      const sources = mountedCaddyfiles(service);
+      if (sources.length === 0) {
+        failures.push(
+          `[${RULES.caddyEnvForwarded}] The ${service.name} service runs Caddy without a Caddyfile from ${CADDY_DIR}, so its variables cannot be checked: ${display(file)}`,
+        );
+      }
+      for (const source of sources) {
+        mounted.add(source);
+        const caddyfile = caddyfiles.get(source);
+        if (caddyfile === undefined) {
+          failures.push(
+            `[${RULES.caddyEnvForwarded}] The ${service.name} service mounts ${source}, which does not exist: ${display(file)}`,
+          );
+          continue;
+        }
         const environment = serviceEnvironment(service);
-        const missing = variables.filter((name) => !environment.has(name));
+        const missing = caddyfileVariables(caddyfile).filter((name) => !environment.has(name));
         if (missing.length > 0) {
           failures.push(
-            `[${RULES.caddyEnvForwarded}] The ${service.name} service must pass ${missing.join(', ')} (read by ${CADDYFILE}) in its environment: ${display(file)}`,
+            `[${RULES.caddyEnvForwarded}] The ${service.name} service must pass ${missing.join(', ')} (read by ${source}) in its environment: ${display(file)}`,
+          );
+        }
+        if (
+          source === BETA_CADDYFILE &&
+          !service.lines.some((line) => caddyReleaseAtLeast(line, 2, 8))
+        ) {
+          failures.push(
+            `[${RULES.caddyBetaReusesKey}] The ${service.name} service runs ${BETA_CADDYFILE}, which needs reuse_private_keys: pin an exact Caddy release of 2.8.0 or later (image: caddy:X.Y.Z or caddy:X.Y.Z-alpine): ${display(file)}`,
           );
         }
       }
     }
-    if (caddyServices === 0) {
+  }
+  for (const path of caddyfiles.keys()) {
+    if (!mounted.has(path)) {
       failures.push(
-        `[${RULES.caddyEnvForwarded}] No compose service runs ${CADDYFILE}, so its variables cannot be checked`,
+        `[${RULES.caddyEnvForwarded}] No compose service runs ${path}, so its variables cannot be checked`,
       );
     }
   }
@@ -536,6 +767,27 @@ export function runPolicyChecks(rootDir) {
 
   return failures;
 }
+
+const FIXTURE_CADDYFILE = [
+  '{',
+  '\temail {$ACME_EMAIL}',
+  '}',
+  '',
+  'site {',
+  '\treverse_proxy api:3000 {',
+  '\t\theader_up -CF-Connecting-IP',
+  '\t\theader_up X-Forwarded-For {remote_host}',
+  '\t}',
+  '\tlog {',
+  '\t\tformat filter {',
+  '\t\t\tfields {',
+  '\t\t\t\trequest>remote_ip delete',
+  '\t\t\t}',
+  '\t\t}',
+  '\t}',
+  '}',
+  '',
+].join('\n');
 
 // A tree that satisfies every rule. Each seeded violation below changes one
 // file of it.
@@ -594,29 +846,120 @@ export const CLEAN_FIXTURE = {
     'CMD ["./docker-entrypoint.sh"]',
     '',
   ].join('\n'),
-  [CADDYFILE]: [
-    '{',
-    '\temail {$ACME_EMAIL}',
-    '}',
-    '',
-    'site {',
-    '\treverse_proxy api:3000 {',
-    '\t\theader_up -CF-Connecting-IP',
-    '\t\theader_up X-Forwarded-For {remote_host}',
-    '\t}',
-    '\tlog {',
-    '\t\tformat filter {',
-    '\t\t\tfields {',
-    '\t\t\t\trequest>remote_ip delete',
-    '\t\t\t}',
-    '\t\t}',
-    '\t}',
-    '}',
+  [CADDYFILE]: FIXTURE_CADDYFILE,
+  // Production's with the beta's differences only.
+  [BETA_CADDYFILE]: FIXTURE_CADDYFILE.replace(
+    '\temail {$ACME_EMAIL}\n',
+    '\tstorage_clean_interval 365d\n',
+  ).replace('site {\n', 'site {\n\ttls {\n\t\treuse_private_keys\n\t}\n'),
+  'docker-compose.demo.yml': [
+    'services:',
+    '  api:',
+    '    image: veil-api',
+    '  caddy:',
+    '    image: caddy:2.11.9-alpine',
+    '    profiles: [caddy]',
+    '    volumes:',
+    '      - ./infra/caddy/beta/Caddyfile:/etc/caddy/Caddyfile:ro',
     '',
   ].join('\n'),
 };
 
 const SEEDED_VIOLATIONS = [
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\tstorage_clean_interval 365d\n',
+        '',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        'storage_clean_interval 365d',
+        'storage_clean_interval 24h',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\ttls {\n\t\treuse_private_keys\n\t}\n',
+        '',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      'docker-compose.demo.yml': CLEAN_FIXTURE['docker-compose.demo.yml'].replace(
+        'caddy:2.11.9-alpine',
+        'caddy:2-alpine',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaReusesKey,
+    files: {
+      'docker-compose.demo.yml': CLEAN_FIXTURE['docker-compose.demo.yml'].replace(
+        'caddy:2.11.9-alpine',
+        'caddy:2.7.6-alpine',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaFollowsProduction,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\t\theader_up X-Forwarded-For {remote_host}\n',
+        '',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyBetaFollowsProduction,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\t\t\t\trequest>remote_ip delete\n',
+        '\t\t\t\trequest>remote_ip delete\n\t\t\t\trequest>uri delete\n',
+      ),
+      [CADDYFILE]: CLEAN_FIXTURE[CADDYFILE].replace(
+        '\t\t\t\trequest>remote_ip delete\n',
+        '\t\t\t\trequest>remote_ip delete\n\t\t\t\trequest>headers delete\n',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyStripsClientIp,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        '\t\theader_up -CF-Connecting-IP\n',
+        '',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyEnvForwarded,
+    files: {
+      [BETA_CADDYFILE]: CLEAN_FIXTURE[BETA_CADDYFILE].replace(
+        'site {',
+        '{$VEIL_ALLOWED_ORIGINS} {',
+      ),
+    },
+  },
+  {
+    rule: RULES.caddyEnvForwarded,
+    files: {
+      'docker-compose.demo.yml': CLEAN_FIXTURE['docker-compose.demo.yml'].replace(
+        'infra/caddy/beta/Caddyfile',
+        'infra/caddy/Caddyfile',
+      ),
+    },
+  },
   {
     rule: RULES.caddyEnvForwarded,
     files: {

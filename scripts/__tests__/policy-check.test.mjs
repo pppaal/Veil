@@ -10,6 +10,9 @@ import { CLEAN_FIXTURE, runPolicyChecks, runSelfTest, writeTree } from '../polic
 const scratch = mkdtempSync(join(tmpdir(), 'veil-policy-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const real = (path) => readFileSync(join(repoRoot, path), 'utf8');
+
 let trees = 0;
 const failuresFor = (files) => {
   trees += 1;
@@ -19,6 +22,37 @@ const failuresFor = (files) => {
 };
 
 const SCHEMA = 'apps/api/prisma/schema.prisma';
+const CADDYFILE = 'infra/caddy/Caddyfile';
+const BETA_CADDYFILE = 'infra/caddy/beta/Caddyfile';
+const DEMO_COMPOSE = 'docker-compose.demo.yml';
+
+// The private beta's Caddyfile that policy-check accepts for a production
+// one: no email, the API's settings as site names, and every site keeping
+// its TLS key on renewal.
+const BETA_SITE_NAMES = {
+  '{$CADDY_PUBLIC_HOSTNAME}': '{$VEIL_ALLOWED_ORIGINS}',
+  '{$CADDY_S3_HOSTNAME}': '{$VEIL_S3_PUBLIC_ENDPOINT}',
+};
+const betaOf = (production) =>
+  production
+    .replace(/^\temail .*\n/m, '')
+    .replace(
+      /^(\S[^\n]*) \{\n/gm,
+      (_line, address) =>
+        `${BETA_SITE_NAMES[address] ?? address} {\n\ttls {\n\t\treuse_private_keys\n\t}\n`,
+    );
+
+// docker-compose.demo.yml with only a caddy service running the beta.
+const demoCompose = ({ image = 'caddy:2.11.9-alpine', environment = '' } = {}) =>
+  [
+    'services:',
+    '  caddy:',
+    `    image: ${image}`,
+    ...(environment ? [environment] : []),
+    '    volumes:',
+    '      - ./infra/caddy/beta/Caddyfile:/etc/caddy/Caddyfile:ro',
+    '',
+  ].join('\n');
 
 test('the clean fixture passes', () => {
   assert.deepEqual(failuresFor({}), []);
@@ -104,7 +138,6 @@ test('every seeded violation is caught by its own rule', () => {
 });
 
 test('Caddy stripping /demo or replacing the viewer headers fails', () => {
-  const CADDYFILE = 'infra/caddy/Caddyfile';
   const withHeader = (line) =>
     CLEAN_FIXTURE[CADDYFILE].replace('site {\n', `site {\n\theader {\n\t\t${line}\n\t}\n`);
   for (const caddyfile of [
@@ -121,20 +154,29 @@ test('Caddy stripping /demo or replacing the viewer headers fails', () => {
     );
   }
   // A default that applies only where the API set none, and the prefix kept.
-  assert.deepEqual(
-    failuresFor({
-      [CADDYFILE]: withHeader('?Referrer-Policy "strict-origin-when-cross-origin"').replace(
-        '\treverse_proxy api:3000 {',
-        '\thandle /demo* {\n\t}\n\treverse_proxy api:3000 {',
-      ),
-    }),
-    [],
+  const kept = withHeader('?Referrer-Policy "strict-origin-when-cross-origin"').replace(
+    '\treverse_proxy api:3000 {',
+    '\thandle /demo* {\n\t}\n\treverse_proxy api:3000 {',
   );
+  assert.deepEqual(failuresFor({ [CADDYFILE]: kept, [BETA_CADDYFILE]: betaOf(kept) }), []);
+
+  // The private beta's Caddyfile is held to the same rules on its own.
+  for (const beta of [
+    betaOf(
+      CLEAN_FIXTURE[CADDYFILE].replace('\treverse_proxy api:3000 {', '\thandle_path /demo* {'),
+    ),
+    betaOf(withHeader('Referrer-Policy "strict-origin-when-cross-origin"')),
+  ]) {
+    assert.match(
+      failuresFor({ [BETA_CADDYFILE]: beta }).join('\n'),
+      /\[caddy-keeps-viewer-headers\] .*: infra\/caddy\/beta\/Caddyfile$/m,
+      beta,
+    );
+  }
 });
 
 test('a Caddyfile variable the caddy service is not given fails', () => {
   const COMPOSE = 'docker-compose.prod.yml';
-  const CADDYFILE = 'infra/caddy/Caddyfile';
   // The production shape before the fix: two hostnames forwarded, the ACME
   // address only in the env file, so Caddy read `email` with no address.
   const caddyfile = `{\n\temail {$ACME_EMAIL}\n}\n\n{$CADDY_PUBLIC_HOSTNAME} {\n${CLEAN_FIXTURE[
@@ -150,7 +192,15 @@ test('a Caddyfile variable the caddy service is not given fails', () => {
       '      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro',
       '',
     ].join('\n');
+  // The beta follows production, so it reads VEIL_ALLOWED_ORIGINS here.
+  const beta = {
+    [BETA_CADDYFILE]: betaOf(caddyfile),
+    [DEMO_COMPOSE]: demoCompose({
+      environment: '    environment:\n      VEIL_ALLOWED_ORIGINS: ${VEIL_ALLOWED_ORIGINS:-}',
+    }),
+  };
   const failures = failuresFor({
+    ...beta,
     [CADDYFILE]: caddyfile,
     [COMPOSE]: compose(
       '    environment:\n      CADDY_PUBLIC_HOSTNAME: ${CADDY_PUBLIC_HOSTNAME:?required}\n      CADDY_S3_HOSTNAME: ${CADDY_S3_HOSTNAME:?required}',
@@ -169,6 +219,7 @@ test('a Caddyfile variable the caddy service is not given fails', () => {
   ]) {
     assert.deepEqual(
       failuresFor({
+        ...beta,
         [CADDYFILE]: `# {$NOT_READ} is only mentioned here\n${caddyfile}`,
         [COMPOSE]: compose(environment),
       }),
@@ -197,13 +248,132 @@ test('a Caddyfile variable the caddy service is not given fails', () => {
 });
 
 test('the production compose forwards every variable the real Caddyfile reads', () => {
-  const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
-  const real = (path) => readFileSync(join(repoRoot, path), 'utf8');
   const failures = failuresFor({
-    'infra/caddy/Caddyfile': real('infra/caddy/Caddyfile'),
+    [CADDYFILE]: real(CADDYFILE),
+    [BETA_CADDYFILE]: betaOf(real(CADDYFILE)),
     'docker-compose.prod.yml': real('docker-compose.prod.yml'),
-  }).filter((failure) => failure.startsWith('[caddy-env-forwarded]'));
+  }).filter(
+    (failure) => failure.startsWith('[caddy-env-forwarded]') && failure.endsWith('.prod.yml'),
+  );
   assert.deepEqual(failures, []);
+});
+
+test('the real beta Caddyfile and demo compose pass every Caddy rule', () => {
+  const failures = failuresFor({
+    [CADDYFILE]: real(CADDYFILE),
+    [BETA_CADDYFILE]: real(BETA_CADDYFILE),
+    'docker-compose.prod.yml': real('docker-compose.prod.yml'),
+    [DEMO_COMPOSE]: real(DEMO_COMPOSE),
+  }).filter((failure) => failure.startsWith('[caddy-'));
+  assert.deepEqual(failures, []);
+  // And it is what betaOf makes of production's, comments aside.
+  assert.deepEqual(
+    failuresFor({ [CADDYFILE]: real(CADDYFILE), [BETA_CADDYFILE]: betaOf(real(CADDYFILE)) }).filter(
+      (failure) => failure.startsWith('[caddy-beta-'),
+    ),
+    [],
+  );
+});
+
+test('the beta Caddyfile may differ from production only in the beta differences', () => {
+  const production = CLEAN_FIXTURE[CADDYFILE];
+  const beta = betaOf(production);
+  const follows = /^\[caddy-beta-follows-production\]/m;
+  // Comments, blank lines and indentation are not directives.
+  assert.deepEqual(
+    failuresFor({
+      [BETA_CADDYFILE]: `# Private beta.\n\n${beta.replace(/\t/g, '    ')}\n# end\n`,
+    }),
+    [],
+  );
+  for (const changed of [
+    // A header production does not send, or one it sends dropped.
+    beta.replace('site {\n', 'site {\n\theader {\n\t\tX-Debug "1"\n\t}\n'),
+    beta.replace('\t\theader_up X-Forwarded-For {remote_host}\n', ''),
+    // An access-log field kept that production deletes.
+    beta.replace('\t\t\t\trequest>remote_ip delete\n', '\t\t\t\trequest>remote_ip keep\n'),
+    // An ACME email, which production has and the beta leaves out.
+    beta.replace('{\n}\n', '{\n\temail ops@example.com\n}\n'),
+    // Directives appended after production's last one.
+    `${beta}:8080 {\n\ttls {\n\t\treuse_private_keys\n\t}\n\trespond ok\n}\n`,
+  ]) {
+    assert.match(failuresFor({ [BETA_CADDYFILE]: changed }).join('\n'), follows, changed);
+  }
+  // A production change the beta does not follow fails too.
+  assert.match(
+    failuresFor({
+      [CADDYFILE]: production.replace('site {\n', 'site {\n\tencode zstd gzip\n'),
+    }).join('\n'),
+    follows,
+  );
+});
+
+test('every beta site must keep its TLS key, on a Caddy release that can', () => {
+  const production = `${CLEAN_FIXTURE[CADDYFILE]}files {\n\treverse_proxy minio:9000 {\n\t\theader_up -CF-Connecting-IP\n\t}\n}\n`;
+  const beta = betaOf(production);
+  assert.deepEqual(failuresFor({ [CADDYFILE]: production, [BETA_CADDYFILE]: beta }), []);
+  const reuses = /^\[caddy-beta-reuses-key\]/m;
+  // The files site renews with a fresh key: the pin a build carries for it
+  // would break at the next renewal.
+  const filesWithoutReuse = beta.replace(
+    'files {\n\ttls {\n\t\treuse_private_keys\n\t}\n',
+    'files {\n',
+  );
+  assert.match(
+    failuresFor({ [CADDYFILE]: production, [BETA_CADDYFILE]: filesWithoutReuse }).join('\n'),
+    /^\[caddy-beta-reuses-key\] .* \(files\)$/m,
+  );
+  // reuse_private_keys outside a tls block is no setting at all.
+  assert.match(
+    failuresFor({
+      [CADDYFILE]: production,
+      [BETA_CADDYFILE]: beta.replace(
+        'site {\n\ttls {\n\t\treuse_private_keys\n\t}\n',
+        'site {\n\treuse_private_keys\n',
+      ),
+    }).join('\n'),
+    reuses,
+  );
+
+  // Caddy added reuse_private_keys in 2.8.0; a floating tag can move to a
+  // release that drops it.
+  for (const image of [
+    'caddy:2-alpine',
+    'caddy:latest',
+    'caddy',
+    'caddy:2.7.6-alpine',
+    'caddy:2.8',
+    'caddy:2.11.9-builder',
+  ]) {
+    assert.match(failuresFor({ [DEMO_COMPOSE]: demoCompose({ image }) }).join('\n'), reuses, image);
+  }
+  for (const image of [
+    'caddy:2.8.0',
+    'caddy:2.11.9-alpine',
+    'docker.io/library/caddy:2.11.9-alpine',
+    '"caddy:3.0.0"',
+    `caddy:2.11.9-alpine@sha256:${'a'.repeat(64)}`,
+  ]) {
+    assert.deepEqual(failuresFor({ [DEMO_COMPOSE]: demoCompose({ image }) }), [], image);
+  }
+});
+
+test('a Caddy service must mount a Caddyfile that exists under infra/caddy', () => {
+  for (const [compose, message] of [
+    [
+      demoCompose().replace('infra/caddy/beta/Caddyfile', 'infra/caddy/edge/Caddyfile'),
+      /mounts infra\/caddy\/edge\/Caddyfile, which does not exist/,
+    ],
+    [
+      demoCompose().replace('      - ./infra/caddy/beta/Caddyfile:/etc/caddy/Caddyfile:ro\n', ''),
+      /runs Caddy without a Caddyfile from infra\/caddy/,
+    ],
+  ]) {
+    const failures = failuresFor({ [DEMO_COMPOSE]: compose }).join('\n');
+    assert.match(failures, message);
+    // Nothing runs the beta Caddyfile any more either.
+    assert.match(failures, /No compose service runs infra\/caddy\/beta\/Caddyfile/);
+  }
 });
 
 test('container files without pinned LF line endings fail', () => {

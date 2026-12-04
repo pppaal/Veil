@@ -22,6 +22,8 @@
 > it with invited friends over this tunnel, follow
 > [`android-beta-today.md`](android-beta-today.md). It also makes photos and
 > files work over the tunnel, which this page leaves out (see section 5).
+> To run the beta server on a rented server with its own certificate instead
+> of a tunnel, follow [`vps-beta.md`](vps-beta.md).
 
 ---
 

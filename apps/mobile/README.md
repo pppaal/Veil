@@ -508,6 +508,23 @@ The realtime client appends `/v1/realtime` itself. Pin format and rotation
 are described at the top of `lib/src/core/network/pinned_http_client.dart`;
 ship the next pin before rotating.
 
+The Google Play bundle is built by GitHub, not on a laptop:
+`.github/workflows/play-bundle.yml` (run by hand) builds it with
+`--build-number` set to the run number, the server from the repository
+variables `VEIL_BETA_API_BASE_URL` and `VEIL_BETA_REALTIME_URL`, and
+`VEIL_TLS_PINS` from `VEIL_BETA_TLS_PINS`; signs it with the beta key, which
+is the app's upload key on Google Play; and checks the result (signer,
+version code, not debuggable, target API level, native libraries that load
+on phones with 16 KB memory pages) before keeping it as a download. It sets no `VEIL_OBJECT_STORAGE_HOSTS` or
+`VEIL_OBJECT_STORAGE_PINS`, so encrypted photo and file uploads and
+downloads may use any https host the server names, checked against the
+phone's trust store. The
+`android-release-check` job in `ci.yml` compiles the same bundle on every
+pull request with a placeholder server and a throwaway key, so a change that
+breaks R8 or the release configuration fails there. The steps for the owner,
+from the developer account to production, are in
+[`docs/play-store-release.md`](../../docs/play-store-release.md).
+
 ## libsignal bridge (opt-in, never built yet)
 
 Default Android and iOS builds leave the native libsignal bridge and Signal's

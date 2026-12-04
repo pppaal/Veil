@@ -1,0 +1,159 @@
+# VEIL private-beta front end: docker-compose.demo.yml with the caddy profile,
+# on a rented server (docs/vps-beta.md). The API behind it runs in
+# development mode, as in every private test.
+#
+# This is infra/caddy/Caddyfile (production) with four differences, and
+# scripts/policy-check.mjs fails on any other, so the headers, the proxy
+# header rules and the access-log filter below stay the production ones:
+#   - Each site keeps its TLS private key when Caddy renews its certificate
+#     (`tls { reuse_private_keys }`, added in Caddy 2.8.0; the compose file
+#     pins a later release). A Google Play build trusts only the API site's
+#     key (VEIL_BETA_TLS_PINS, docs/vps-beta.md#get-the-tls-pin). A new key
+#     would lock every installed copy out until testers install a new build.
+#     The keys live in the external volume veil_beta_caddy_data.
+#   - The two sites are the API's own settings from .env.beta,
+#     VEIL_ALLOWED_ORIGINS and VEIL_S3_PUBLIC_ENDPOINT, each https:// and a
+#     host name (start.sh checks before Caddy starts). The certificates are
+#     then always for the addresses the app and the API use.
+#   - No ACME email. Without one Caddy asks Let's Encrypt only (no ZeroSSL
+#     fallback), and the owner keeps no address in .env.beta.
+#   - `storage_clean_interval 365d` in the global options. Each storage clean
+#     deletes every certificate that has been expired for 14 days, together
+#     with its private key (Caddy modules/caddytls/tls.go cleanStorageUnits,
+#     certmagic maintain.go deleteExpiredCerts), and the next certificate then
+#     gets a new key despite reuse_private_keys: there is none left to reuse.
+#     By default Caddy cleans at every start and then every 24 hours, so a
+#     server stopped, or unable to renew, for a few weeks would lose the key at
+#     its next start. certmagic skips a clean while the last one, recorded in
+#     last_clean.json in the data volume, is less than this interval old, so
+#     this happens at most once a year. docs/vps-beta.md still tells the owner
+#     to check the pin after a long stop. Not `off`: Caddy's docs do not list
+#     it, and its source marks that setting experimental.
+#
+# Client addresses: Caddy is the edge, so the API runs with
+# VEIL_CLIENT_IP_SOURCE=x-forwarded-for and one trusted hop (start.sh refuses
+# to start Caddy otherwise). Every reverse_proxy therefore drops any
+# client-supplied CF-Connecting-IP and overwrites X-Forwarded-For with the
+# address of the peer Caddy actually talked to; otherwise a client could pick
+# its own rate-limit bucket.
+
+{
+	# Clean expired certificates, and their keys, at most once a year (see
+	# the top of this file).
+	storage_clean_interval 365d
+	# Hard-coded HSTS preload header lives below per-site so we don't
+	# accidentally apply it to non-public sites.
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$VEIL_ALLOWED_ORIGINS} {
+	# Keep this site's private key when its certificate is renewed: the
+	# app pins it (see the top of this file).
+	tls {
+		reuse_private_keys
+	}
+
+	encode zstd gzip
+
+	# Security headers — denies framing, blocks MIME sniffing, opts into
+	# strict referrer policy. The CSP comes from the API: in development mode
+	# it sets one only on the web demo under /demo (apps/api/src/web-assets.ts).
+	#
+	# Referrer-Policy is only a default (`?`): the API answers no-referrer,
+	# and the one-time link viewer (/demo/s.html) depends on it. A plain set
+	# would replace it on every response. Caddy must not set CSP or
+	# Cache-Control here either (scripts/policy-check.mjs).
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), interest-cohort=()"
+		-Server
+	}
+
+	# The API serves /demo/* itself, under that prefix: in production only the
+	# one-time link viewer (/demo/s.html and the modules it loads), the whole
+	# web demo otherwise. `handle`, not `handle_path`: stripping /demo would
+	# turn every viewer request into a 404.
+	handle /demo* {
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-Proto https
+			header_up -CF-Connecting-IP
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# Realtime websocket. Caddy upgrades automatically when it sees the
+	# Upgrade header; explicit handle is here for clarity.
+	@ws {
+		header Connection *Upgrade*
+		header Upgrade websocket
+	}
+	handle @ws {
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-Proto https
+			header_up -CF-Connecting-IP
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# Default API path.
+	handle {
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-Proto https
+			header_up -CF-Connecting-IP
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# Trim outgoing access logs to a single line per request and only
+	# keep what we'd actually need to debug. No client addresses, no URIs
+	# (they carry handles) and no header dumps.
+	log {
+		output file /data/access.log {
+			roll_size 50mb
+			roll_keep 5
+		}
+		format filter {
+			wrap json
+			fields {
+				common_log delete
+				request>remote_ip delete
+				request>client_ip delete
+				request>headers delete
+				# Named again so narrowing the blanket header rule above can
+				# never start logging credentials or client addresses.
+				request>headers>Authorization delete
+				request>headers>X-Forwarded-For delete
+				request>headers>Cf-Connecting-Ip delete
+				resp_headers delete
+				request>uri delete
+			}
+		}
+	}
+}
+
+{$VEIL_S3_PUBLIC_ENDPOINT} {
+	# Kept as well, so a build can pin this site too.
+	tls {
+		reuse_private_keys
+	}
+
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	# Presigned URLs target this hostname so the browser can PUT directly
+	# to MinIO without the API in the path.
+	reverse_proxy minio:9000 {
+		header_up Host {host}
+		header_up X-Forwarded-Proto https
+		header_up -CF-Connecting-IP
+		header_up X-Forwarded-For {remote_host}
+	}
+}

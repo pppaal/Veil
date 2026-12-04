@@ -19,5 +19,5 @@ Veil runs on one phone at a time. Moving to a new phone moves your handle to it 
 
 No ads, no tracking and no third-party analytics. The code is open source.
 
-Privacy policy: https://pppaal.github.io/Veil/
+Privacy policy: https://pppaal.github.io/Veil/#en
 Contact: privacy@veil.app

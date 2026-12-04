@@ -5,6 +5,10 @@ Your PC runs the server. Cloudflare gives it a public https address. GitHub
 builds the Android app for that address. You do not need Flutter or Android
 Studio. Plan for about an hour. There is no iPhone build yet.
 
+To run the server on a rented machine (a VPS) instead of your PC, so it keeps
+running when the PC is off and a Google Play build can pin its key, follow
+[vps-beta.md](vps-beta.md) for the server, then come back for step 3.
+
 ## Read this first
 
 - **This is a private test** for a few people you invite. It is not a public
@@ -253,6 +257,18 @@ that one uninstalls it once, which deletes the account, installs the new APK
 and signs up again with a new handle. Switch before the test starts if you
 can. Don't change the three secrets during the test: an APK signed with
 another key can't update the app.
+
+Once the repository variable `VEIL_BETA_TLS_PINS` is set (see
+[vps-beta.md](vps-beta.md#get-the-tls-pin)), each new APK pins the server's
+TLS key and talks only to the server that shows it. A tunnel to your PC no
+longer works with those APKs; delete the variable to go back to it.
+
+Moving a tester from this APK to the Google Play version
+([play-store-release.md](play-store-release.md)) also means a new account:
+Google signs the Play version with its own key, so the phone can't update
+the APK to it. The tester uninstalls the APK, which deletes the account and
+its chats (there is no backup), installs Veil from Google Play and signs up
+again.
 
 ## Stop, restart, reset
 

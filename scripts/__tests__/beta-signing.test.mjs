@@ -1,8 +1,8 @@
-// Runs the android-build job's "Beta signing key" and "Check the APK" steps
-// from .github/workflows/ci.yml, as written there, with a key made the way
+// Runs the android-build job's steps from .github/workflows/ci.yml, as wired
+// there (the steps call scripts/ci/*.sh), with a key made the way
 // docs/android-beta-today.md says. An owner copies the secrets out of the
-// guide's files by hand, so the step has to take what such a copy carries
-// (a line break at the end, CRLF) and still sign.
+// guide's files by hand, so the signing step has to take what such a copy
+// carries (a line break at the end, CRLF) and still sign.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -10,36 +10,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { flutterArgs, readRepoFile, runJob, stubTools } from './workflow-steps.mjs';
 
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'veil-beta-signing-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const ci = readFileSync(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
-const guide = readFileSync(join(repoRoot, 'docs/android-beta-today.md'), 'utf8');
-
-// The `run: |` block of the step with this name, without its indentation.
-function stepScript(name) {
-  const lines = ci.split('\n');
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.notEqual(start, -1, `ci.yml has a step named ${name}`);
-  const stepIndent = lines[start].indexOf('-');
-  let i = start + 1;
-  while (i < lines.length && !/^\s*run: \|\s*$/.test(lines[i])) {
-    assert.ok(lines[i].search(/\S/) > stepIndent, `${name} has a run block`);
-    i += 1;
-  }
-  const runIndent = lines[i].search(/\S/);
-  const body = [];
-  for (i += 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.trim() !== '' && line.search(/\S/) <= runIndent) break;
-    body.push(line);
-  }
-  const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.search(/\S/)));
-  return `${body.map((l) => l.slice(indent)).join('\n')}\n`;
-}
+const guide = readRepoFile('docs/android-beta-today.md');
 
 const hasKeytool = spawnSync('keytool', ['-help'], { stdio: 'ignore' }).status === 0;
 const PASSWORD = 'a5f0c3d9e1b2a4c6d8e0f1a3b5c7d9e1f2a4b6c8d0e1f3a5';
@@ -83,49 +59,21 @@ before(() => {
   certificateSha256 = createHash('sha256').update(der).digest('hex');
 });
 
-let runs = 0;
-// Runs a step the way GitHub runs `run:` on Linux, in a fresh checkout-like
-// directory, and returns its exit status, log and outputs.
-function runStep(name, env, prepare = () => {}) {
-  runs += 1;
-  const dir = join(scratch, `run-${runs}`);
-  const workspace = join(dir, 'workspace');
-  mkdirSync(join(workspace, 'apps/mobile/android'), { recursive: true });
-  mkdirSync(join(dir, 'temp'));
-  const script = join(dir, 'step.sh');
-  writeFileSync(script, stepScript(name));
-  const output = join(dir, 'output');
-  writeFileSync(output, '');
-  const extra = prepare(workspace, dir) ?? {};
-  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], {
-    cwd: workspace,
-    encoding: 'utf8',
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME ?? dir,
-      RUNNER_TEMP: join(dir, 'temp'),
-      GITHUB_OUTPUT: output,
-      GITHUB_RUN_NUMBER: '42',
-      ...env,
-      ...extra,
-    },
-  });
-  const outputs = Object.fromEntries(
-    readFileSync(output, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
-  );
-  return { status: result.status, log: `${result.stdout}${result.stderr}`, outputs, workspace };
-}
+// Steps of ci.yml's android-build job, run as that job runs them.
+const androidBuild = (steps, options) =>
+  runJob({ scratch, file: '.github/workflows/ci.yml', job: 'android-build', steps, ...options });
 
 const signing = (secrets) =>
-  runStep('Beta signing key', {
-    MODE: 'profile',
-    SERVER: 'veil.example.com',
-    EVENT: 'workflow_dispatch',
-    ...secrets,
+  androidBuild(['Beta signing key'], {
+    secrets,
+    outputs: { target: { outputs: { mode: 'profile', server: 'veil.example.com' } } },
   });
+
+const SECRETS = () => ({
+  VEIL_BETA_KEYSTORE_BASE64: keystoreBase64,
+  VEIL_BETA_KEYSTORE_PASSWORD: PASSWORD,
+  VEIL_BETA_KEY_ALIAS: ALIAS,
+});
 
 const keytoolOnly = { skip: !hasKeytool && 'keytool is not installed' };
 
@@ -145,11 +93,7 @@ test("the guide's password file holds the password and nothing after it", () => 
 });
 
 test('the beta key signs with the secrets exactly as made', keytoolOnly, () => {
-  const run = signing({
-    KEYSTORE_BASE64: keystoreBase64,
-    KEYSTORE_PASSWORD: PASSWORD,
-    KEY_ALIAS: ALIAS,
-  });
+  const run = signing(SECRETS());
   assert.equal(run.status, 0, run.log);
   assert.equal(run.outputs.signed, 'true');
   assert.equal(run.outputs.artifact, 'veil-android-profile-veil.example.com');
@@ -162,10 +106,10 @@ for (const [label, end] of [
 ]) {
   test(`secrets pasted with ${label} at the end still sign`, keytoolOnly, () => {
     const run = signing({
-      KEYSTORE_BASE64: `${keystoreBase64}${end}`,
-      KEYSTORE_PASSWORD: `${PASSWORD}${end}`,
-      KEY_ALIAS: `${ALIAS}${end}`,
-      KEY_PASSWORD: `${PASSWORD}${end}`,
+      VEIL_BETA_KEYSTORE_BASE64: `${keystoreBase64}${end}`,
+      VEIL_BETA_KEYSTORE_PASSWORD: `${PASSWORD}${end}`,
+      VEIL_BETA_KEY_ALIAS: `${ALIAS}${end}`,
+      VEIL_BETA_KEY_PASSWORD: `${PASSWORD}${end}`,
     });
     assert.equal(run.status, 0, run.log);
     assert.equal(run.outputs.signed, 'true');
@@ -182,11 +126,7 @@ for (const [label, end] of [
 }
 
 test('a wrong password still stops the build with a plain error', keytoolOnly, () => {
-  const run = signing({
-    KEYSTORE_BASE64: keystoreBase64,
-    KEYSTORE_PASSWORD: `${PASSWORD}x`,
-    KEY_ALIAS: ALIAS,
-  });
+  const run = signing({ ...SECRETS(), VEIL_BETA_KEYSTORE_PASSWORD: `${PASSWORD}x` });
   assert.equal(run.status, 1);
   assert.match(run.log, /::error::The beta keystore did not open/);
   assert.match(run.log, /veil-beta-key-password\.txt/);
@@ -194,11 +134,7 @@ test('a wrong password still stops the build with a plain error', keytoolOnly, (
 });
 
 test('text that is not base64 names the file the guide makes', () => {
-  const run = signing({
-    KEYSTORE_BASE64: 'not base64 at all!',
-    KEYSTORE_PASSWORD: PASSWORD,
-    KEY_ALIAS: ALIAS,
-  });
+  const run = signing({ ...SECRETS(), VEIL_BETA_KEYSTORE_BASE64: 'not base64 at all!' });
   assert.equal(run.status, 1);
   assert.match(run.log, /::error::VEIL_BETA_KEYSTORE_BASE64 .*veil-beta-key\.txt/);
 });
@@ -206,10 +142,12 @@ test('text that is not base64 names the file the guide makes', () => {
 // "Check the APK" with stand-ins for the SDK's aapt2 and apksigner that print
 // what the real ones print for a profile APK signed with `signer`.
 const checkApk = (signed, certificate, signer) =>
-  runStep(
-    'Check the APK',
-    { MODE: 'profile', SIGNED: signed, CERTIFICATE: certificate },
-    (_, dir) => {
+  androidBuild(['Check the APK'], {
+    outputs: {
+      target: { outputs: { mode: 'profile' } },
+      signing: { outputs: { signed, certificate } },
+    },
+    prepare: (_, dir) => {
       const tools = join(dir, 'sdk/build-tools/35.0.0');
       mkdirSync(tools, { recursive: true });
       const tool = (name, text) => {
@@ -227,7 +165,7 @@ const checkApk = (signed, certificate, signer) =>
       );
       return { ANDROID_HOME: join(dir, 'sdk') };
     },
-  );
+  });
 
 const BETA = 'ab'.repeat(32);
 const DEBUG = 'cd'.repeat(32);
@@ -246,4 +184,78 @@ test('a beta-key build whose APK carries the beta key passes', () => {
 test('a throwaway-key build is not compared with any key', () => {
   const run = checkApk('false', '', DEBUG);
   assert.equal(run.status, 0, run.log);
+});
+
+// The testers' APK and VEIL_BETA_TLS_PINS: "Choose the server the APK talks
+// to" and "Build APK", with a stand-in flutter that records its arguments.
+const API = 'https://veil.example.com/v1';
+const REALTIME = 'https://veil.example.com';
+const PIN = `spki:${Buffer.alloc(32, 7).toString('base64')}`;
+
+const buildApk = (vars) =>
+  androidBuild(['Choose the server the APK talks to', 'Build APK'], {
+    vars,
+    prepare: (_, dir) => ({ PATH: `${stubTools(dir)}:${process.env.PATH}` }),
+  });
+
+test('a pin in VEIL_BETA_TLS_PINS reaches the profile APK as VEIL_TLS_PINS', () => {
+  const run = buildApk({
+    VEIL_BETA_API_BASE_URL: API,
+    VEIL_BETA_REALTIME_URL: REALTIME,
+    VEIL_BETA_TLS_PINS: ` ${PIN}\n`,
+  });
+  assert.equal(run.status, 0, run.log);
+  assert.deepEqual(flutterArgs(run.dir), [
+    'build',
+    'apk',
+    '--profile',
+    `--dart-define=VEIL_API_BASE_URL=${API}`,
+    `--dart-define=VEIL_REALTIME_URL=${REALTIME}`,
+    `--dart-define=VEIL_TLS_PINS=${PIN}`,
+  ]);
+});
+
+test('without VEIL_BETA_TLS_PINS the profile APK is built as before', () => {
+  const run = buildApk({ VEIL_BETA_API_BASE_URL: API, VEIL_BETA_REALTIME_URL: REALTIME });
+  assert.equal(run.status, 0, run.log);
+  assert.deepEqual(flutterArgs(run.dir), [
+    'build',
+    'apk',
+    '--profile',
+    `--dart-define=VEIL_API_BASE_URL=${API}`,
+    `--dart-define=VEIL_REALTIME_URL=${REALTIME}`,
+  ]);
+  assert.match(run.log, /No TLS pin/);
+});
+
+test('a malformed pin stops the APK build before flutter runs', () => {
+  const run = buildApk({
+    VEIL_BETA_API_BASE_URL: API,
+    VEIL_BETA_REALTIME_URL: REALTIME,
+    VEIL_BETA_TLS_PINS: 'sha256/abc',
+  });
+  assert.equal(run.status, 1);
+  assert.equal(run.failed, 'Choose the server the APK talks to');
+  assert.match(run.log, /::error::VEIL_BETA_TLS_PINS: pin 1 of 1 does not start with spki:/);
+  assert.equal(flutterArgs(run.dir), null);
+});
+
+test('a pin with a quick tunnel address stops the APK build', () => {
+  const run = buildApk({
+    VEIL_BETA_API_BASE_URL: 'https://a-b-c.trycloudflare.com/v1',
+    VEIL_BETA_REALTIME_URL: 'https://a-b-c.trycloudflare.com',
+    VEIL_BETA_TLS_PINS: PIN,
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.log, /::error::A TLS pin cannot work with a trycloudflare\.com address/);
+});
+
+test('a pin with no server leaves the debug build for localhost alone', () => {
+  const run = buildApk({ VEIL_BETA_TLS_PINS: PIN });
+  assert.equal(run.status, 0, run.log);
+  assert.deepEqual(flutterArgs(run.dir), ['build', 'apk', '--debug']);
+  assert.match(
+    run.log,
+    /VEIL_BETA_TLS_PINS is set, but a debug build for localhost does not use it/,
+  );
 });

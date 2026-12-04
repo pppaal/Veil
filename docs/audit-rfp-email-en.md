@@ -6,7 +6,7 @@ from a personal address that you can guarantee will reply within 24h.
 
 ---
 
-**To:** mario@cure53.de  *(or contact@cure53.de / the firm's RFP form)*
+**To:** [the firm's contact address or RFP form, from its website]
 
 **Subject:** External cryptographic review — VEIL (private-beta E2E messenger)
 
@@ -20,9 +20,11 @@ beta. The product premise is **no backup, no recovery, device-bound** —
 a tighter posture than Signal or WhatsApp default to. We treat that as
 a non-negotiable, enforced by `scripts/policy-check.mjs` at CI time.
 
-Before we open beta to a wider audience or flip the production gate
-(`VEIL_AUDITED_CRYPTO_ATTESTED`), we need an external cryptographic
-review.
+Before we open beta to a wider audience, we need an external
+cryptographic review. A production server refuses to boot until
+`VEIL_AUDITED_CRYPTO_ATTESTED=true` is set and `VEIL_AUDIT_REPORT_SHA256`
+names the SHA-256 of the signed audit report, so until then every Veil
+server runs in development mode.
 
 ## Tech stack at a glance
 
@@ -75,8 +77,10 @@ The full list of documents and code paths is generated from
 
 We're explicitly **not** asking you to review:
 - iOS/Android packaging (separate)
-- WebRTC scaffolding (under construction)
-- TLS / network transport (handled by Caddy + Cloudflare)
+- The call-signalling relay (`apps/api/src/modules/calls`); neither
+  app places calls
+- TLS / network transport (Caddy on a rented server, or a Cloudflare
+  Tunnel from a PC)
 - HR/business processes (this is engineering review)
 
 ## Deliverables we'd like
@@ -101,8 +105,10 @@ We're explicitly **not** asking you to review:
 We're a single-developer beta, not a funded startup. If your typical
 engagement floor is over our budget, we'd love to hear about a
 narrower-scope option (e.g. protocol v2 on one client only).
-We've also applied for OTF funding which may cover some or all of the
-cost — happy to coordinate if you've worked with OTF before.
+[Keep only if you have applied: We have also applied to the Open
+Technology Fund's Security Lab, which pays partner firms for audits of
+internet freedom projects. If OTF accepts us, we would like to coordinate
+so the same work is not paid for twice.]
 
 ## Attachments
 
